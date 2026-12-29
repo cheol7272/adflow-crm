@@ -405,6 +405,39 @@ a { color: var(--primary); text-decoration: none; }
   color: var(--text);
   line-height: 1.2;
 }
+.inline-contact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  flex-wrap: nowrap;
+}
+.mini-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  text-decoration: none !important;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+.mini-action-btn:hover { transform: translateY(-1px); opacity: 0.9; }
+.mini-call-btn {
+  background: var(--emerald-soft);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  font-size: 12px;
+}
+.mini-mail-btn {
+  background: var(--primary);
+  color: #fff !important;
+  border: 1px solid var(--primary);
+  letter-spacing: -0.02em;
+}
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
