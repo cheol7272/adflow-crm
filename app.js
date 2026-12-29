@@ -60,6 +60,7 @@
     syncOnline: true,
     // Contract OCR draft workspace
     ocrDraft: null,
+    contractMediaDraft: [],
     activeModalClose: null
   };
 
@@ -134,7 +135,7 @@
     leads: '광고주 상호명, 담당자, 업종, 계약 매체, 결제방식 검색...',
     meetings: '업체명, 지점명, 담당자, 연락처, 참고사항 검색...',
     quotes: '견적번호, 업체명, 견적명, 담당자 검색...',
-    contracts: '계약번호, 광고주, 계약명, 사업자번호, 담당자 검색...',
+    contracts: '계약일자, 광고주, 매체명, 사업자번호, 주소, 대표번호, 담당자 검색...',
     payments: '광고주, 계약명, 회차, 수금방식, 메모 검색...'
   };
 
@@ -420,13 +421,101 @@
   }
 
   async function uploadImage(dataUrl, filename) {
-    if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
-      return window.AdFlowCloud.uploadContractImage(dataUrl, filename);
+    // Media policy: images & videos are stored ONLY in Google Drive (never Supabase Storage or local uploads/)
+    if (window.LuminosGDrive && window.LuminosGDrive.isConnected()) {
+      return window.LuminosGDrive.uploadDataUrl(dataUrl, filename, 'Contracts');
     }
-    return api('/api/upload', {
-      method: 'POST',
-      body: JSON.stringify({ dataUrl, filename })
+    return {
+      ok: true,
+      url: '',
+      skippedStorage: true,
+      storage: 'none',
+      filename
+    };
+  }
+
+  function formatBytesShort(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return '';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return n + 'B';
+  }
+
+  function renderMediaAssetsRows(list, removeAttr = 'data-remove-media-idx') {
+    const arr = Array.isArray(list) ? list : [];
+    if (arr.length === 0) {
+      return `<div style="font-size:12px;color:var(--text-muted);padding:6px 2px;">등록된 광고 영상/포스터가 없습니다. 우측 <strong>+</strong> 버튼으로 추가하세요 (구글 드라이브 전용 저장).</div>`;
+    }
+    return arr.map((m, idx) => {
+      const isVideo = m.type === 'video' || String(m.mimeType || '').startsWith('video/');
+      const icon = isVideo ? '🎬' : (m.type === 'link' ? '🔗' : '🖼️');
+      const sizeTxt = m.size ? ` · ${formatBytesShort(m.size)}` : '';
+      return `
+        <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;">
+          <span style="font-size:16px;flex-shrink:0;">${icon}</span>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(m.name || (isVideo ? '광고 영상' : '광고 포스터'))}</div>
+            <div style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              ${m.storage === 'gdrive' ? 'Google Drive 저장됨' : '외부 링크'}${sizeTxt}
+            </div>
+          </div>
+          ${m.url ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" class="btn btn-sm btn-soft" style="flex-shrink:0;">보기</a>` : ''}
+          <button type="button" class="btn btn-sm btn-danger" ${removeAttr}="${idx}" style="flex-shrink:0;padding:0 9px;">삭제</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function uploadMediaFilesToDrive(files, onStatus) {
+    const uploaded = [];
+    if (!window.LuminosGDrive || !window.LuminosGDrive.isConnected()) {
+      toast('Google Drive가 연결되어 있지 않습니다. 설정 탭에서 [구글 캘린더 · 드라이브 연결] 후 업로드하거나 [+ 링크]로 주소를 등록해 주세요.', 'warn');
+      return uploaded;
+    }
+    const fileArr = Array.from(files || []);
+    for (let i = 0; i < fileArr.length; i++) {
+      const f = fileArr[i];
+      if (onStatus) onStatus(`Google Drive 업로드 중… (${i + 1}/${fileArr.length}: ${f.name})`);
+      try {
+        const res = await window.LuminosGDrive.uploadBlob(f, f.name, 'AdMedia');
+        const isVideo = String(f.type || '').startsWith('video/') || /\.(mp4|mov|webm|mkv|avi)$/i.test(f.name || '');
+        uploaded.push({
+          name: res.name || f.name,
+          url: res.url,
+          fileId: res.fileId || '',
+          mimeType: res.mimeType || f.type || '',
+          size: res.size || f.size || 0,
+          type: isVideo ? 'video' : 'image',
+          storage: 'gdrive',
+          uploadedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        toast(`${f.name} 업로드 실패: ${err.message}`, 'error');
+      }
+    }
+    if (onStatus) onStatus(uploaded.length ? `✅ ${uploaded.length}개 파일 Google Drive 저장 완료` : '');
+    return uploaded;
+  }
+
+  function promptAddMediaLink(targetList, onAdded) {
+    const url = prompt('광고 영상 / 포스터 Google Drive 또는 공유 URL을 붙여넣으세요:');
+    if (!url || !url.trim()) return;
+    const cleanUrl = url.trim();
+    const nameInput = prompt('표시할 파일명 (예: 이문아이파크_15초_영상, 봄시즌_포스터)', '');
+    const isVideo = /(youtube|youtu\.be|mp4|mov|webm|video)/i.test(cleanUrl + ' ' + (nameInput || ''));
+    targetList.push({
+      name: (nameInput || '').trim() || (isVideo ? '광고 영상 링크' : '광고 포스터 링크'),
+      url: cleanUrl,
+      fileId: '',
+      mimeType: '',
+      size: 0,
+      type: isVideo ? 'video' : 'link',
+      storage: cleanUrl.includes('drive.google.com') ? 'gdrive' : 'link',
+      uploadedAt: new Date().toISOString()
     });
+    if (onAdded) onAdded();
+    toast('광고 영상/포스터 링크를 추가했습니다.', 'success');
   }
 
   // Live multi-device sync check (local server mode)
@@ -1915,9 +2004,10 @@
   function renderContracts() {
     const db = state.db;
     const contracts = (db.contracts || []).filter((c) =>
-      matchSearch(c.contractNumber, c.clientCompany, c.title, c.contactName, c.businessNumber)
+      matchSearch(c.signedDate, c.contractNumber, c.clientCompany, c.title, c.contactName, c.businessNumber, c.address, c.companyPhone)
     );
     const hasGemini = Boolean(db.hasGeminiKey || state.serverInfo?.hasGeminiKey);
+    const gdriveConnected = Boolean(window.LuminosGDrive?.isConnected());
 
     const draft = state.ocrDraft;
     return `
@@ -1926,9 +2016,9 @@
           <div>
             <h3 class="card-title">📸 계약서 이미지 자동 추출 등록</h3>
             <div class="card-sub">
-              ${hasGemini
-                ? '✅ Gemini AI 비전 추출이 활성화되어 있습니다. 계약서 사진에서 내용과 수금 스케줄을 자동 추출합니다.'
-                : '💡 현재 AI API 키가 미설정 상태입니다. 설정 탭에 Gemini 키를 입력하면 정밀 AI 추출을 쓸 수 있으며, 아래 버튼으로 브라우저 OCR 및 샘플 계약서 체험도 바로 가능합니다.'}
+              ${gdriveConnected
+                ? '✅ Google Drive 연동됨 — 이미지·영상은 구글 드라이브에만 저장되고 웹/DB에는 텍스트·링크만 저장됩니다.'
+                : '⚠️ 이미지·영상은 Google Drive에만 저장됩니다. 웹/DB에는 텍스트만 저장되며, [설정]에서 구글 드라이브를 연결하면 파일이 자동 업로드됩니다.'}
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1966,30 +2056,38 @@
           <form id="contractDraftForm" class="stack">
             <div class="form-grid">
               <div class="form-group">
-                <label>계약번호</label>
-                <input class="input" name="contractNumber" value="${esc(draft?.fields?.contractNumber || '')}" placeholder="C-2026-001" />
+                <label>계약일자</label>
+                <input type="date" class="input" name="signedDate" value="${esc(draft?.fields?.signedDate || todayStr())}" />
               </div>
               <div class="form-group">
                 <label>광고주 상호명 *</label>
                 <input class="input" name="clientCompany" required value="${esc(draft?.fields?.clientCompany || '')}" placeholder="예: 주식회사 블룸라이프" />
               </div>
-              <div class="form-group full">
-                <label>계약명 / 캠페인명 *</label>
-                <input class="input" name="title" required value="${esc(draft?.fields?.title || '')}" placeholder="예: 봄 시즌 통합 퍼포먼스 광고 대행" />
+              <div class="form-group">
+                <label>사업자번호</label>
+                <input class="input" name="businessNumber" value="${esc(draft?.fields?.businessNumber || '')}" placeholder="000-00-00000" />
               </div>
               <div class="form-group">
-                <label>사업자등록번호</label>
-                <input class="input" name="businessNumber" value="${esc(draft?.fields?.businessNumber || '')}" placeholder="000-00-00000" />
+                <label>대표번호</label>
+                <input class="input" name="companyPhone" value="${esc(draft?.fields?.companyPhone || '')}" placeholder="02-0000-0000 / 1566-0000" />
+              </div>
+              <div class="form-group full">
+                <label>주소</label>
+                <input class="input" name="address" value="${esc(draft?.fields?.address || '')}" placeholder="예: 서울시 도봉구 도봉로 152가길 54, 3층" />
+              </div>
+              <div class="form-group full">
+                <label>매체명 *</label>
+                <input class="input" name="title" required value="${esc(draft?.fields?.title || '')}" placeholder="예: 엘리베이터 TV 광고, 봄 시즌 통합 퍼포먼스" />
               </div>
               <div class="form-group">
                 <label>담당자명</label>
                 <input class="input" name="contactName" value="${esc(draft?.fields?.contactName || '')}" placeholder="홍길동 팀장" />
               </div>
               <div class="form-group">
-                <label>연락처</label>
+                <label>담당자 연락처</label>
                 <input class="input" name="contactPhone" value="${esc(draft?.fields?.contactPhone || '')}" placeholder="010-0000-0000" />
               </div>
-              <div class="form-group">
+              <div class="form-group full">
                 <label>이메일</label>
                 <input class="input" name="contactEmail" value="${esc(draft?.fields?.contactEmail || '')}" placeholder="contact@company.kr" />
               </div>
@@ -2064,6 +2162,22 @@
                 <label>기타 사항 (추가 메모 / 특이조건)</label>
                 <textarea class="textarea" name="notes" placeholder="수금 관련 특이사항, 담당자 요청사항 등 기타 내용을 입력하세요.">${esc(draft?.fields?.notes || '')}</textarea>
               </div>
+              <div class="form-group full">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                  <label style="margin:0;">광고 영상 / 포스터 <span style="font-weight:500;color:var(--text-muted);">(Google Drive 전용 저장)</span></label>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <label class="btn btn-sm btn-primary" style="cursor:pointer;padding:0 10px;height:30px;" title="영상/포스터 파일 추가 (구글 드라이브 업로드)">
+                      ＋ 추가
+                      <input type="file" id="ctrMediaFileInput" accept="image/*,video/*" multiple style="display:none;" />
+                    </label>
+                    <button type="button" class="btn btn-sm" id="ctrMediaLinkBtn" style="height:30px;" title="Google Drive 또는 공유 링크 직접 추가">＋ 링크</button>
+                  </div>
+                </div>
+                <div id="ctrMediaStatusMsg" style="font-size:11.5px;font-weight:600;color:var(--primary);margin-bottom:4px;"></div>
+                <div id="ctrMediaDraftList" style="display:flex;flex-direction:column;gap:6px;padding:10px;border:1px dashed var(--border);border-radius:10px;background:var(--surface-alt);">
+                  ${renderMediaAssetsRows(state.contractMediaDraft, 'data-remove-media-idx')}
+                </div>
+              </div>
             </div>
 
             <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px;">
@@ -2114,12 +2228,14 @@
         </div>
         ${contracts.length === 0 ? `<div class="empty-state">저장된 계약서가 없습니다.</div>` : `
           <div class="entity-grid">
-            ${contracts.map((c) => `
+            ${contracts.map((c) => {
+              const mediaList = Array.isArray(c.mediaAssets) ? c.mediaAssets : [];
+              return `
               <div class="entity-card">
                 <div class="entity-card-top">
                   <div>
                     <h3 class="entity-title">${esc(c.clientCompany)}</h3>
-                    <div class="entity-sub">${esc(c.title)}</div>
+                    <div class="entity-sub">매체명: ${esc(c.title)}</div>
                   </div>
                   <span class="badge badge-primary">${esc(c.extractionSource || '등록됨')}</span>
                 </div>
@@ -2129,20 +2245,34 @@
                   <span class="tag">${c.paymentType === '할부' ? `할부 ${c.installmentMonths || 0}개월 (매월 ${c.installmentDay || '-'}일)` : '일시불'}</span>
                 </div>
                 <div class="entity-meta">
-                  <div>계약번호: ${esc(c.contractNumber || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
+                  <div>계약일자: ${esc(c.signedDate || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
+                  ${c.companyPhone ? `<div>대표번호: ${esc(c.companyPhone)}</div>` : ''}
+                  ${c.address ? `<div>주소: ${esc(c.address)}</div>` : ''}
                   <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}${c.contractPeriod ? ` (${esc(c.contractPeriod)})` : ''}</div>
                   ${c.monthlyAmount ? `<div>월광고비 (VAT포함): <strong>${won(c.monthlyAmount)}</strong></div>` : ''}
                   <div>결제조건: ${esc(c.paymentTerms || '-')}</div>
                   ${c.notes ? `<div>기타: ${esc(c.notes)}</div>` : ''}
+                  ${mediaList.length ? `
+                    <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">
+                      ${mediaList.map((m) => `
+                        <a href="${esc(m.url || '#')}" target="_blank" rel="noopener" class="tag" style="text-decoration:none;color:var(--primary);border-color:rgba(49,70,232,0.25);background:rgba(49,70,232,0.06);">
+                          ${m.type === 'video' ? '🎬' : '🖼️'} ${esc(m.name || '미디어')}
+                        </a>
+                      `).join('')}
+                    </div>
+                  ` : ''}
                 </div>
                 <div class="entity-actions">
-                  ${c.imageUrl ? `<button class="btn btn-sm btn-soft" data-action="view-contract-img" data-url="${esc(c.imageUrl)}" data-title="${esc(c.clientCompany + ' 계약서')}">원본 이미지</button>` : ''}
+                  ${c.imageUrl ? (String(c.imageUrl).includes('drive.google.com')
+                    ? `<a class="btn btn-sm btn-soft" href="${esc(c.imageUrl)}" target="_blank" rel="noopener">드라이브 원본</a>`
+                    : `<button class="btn btn-sm btn-soft" data-action="view-contract-img" data-url="${esc(c.imageUrl)}" data-title="${esc(c.clientCompany + ' 계약서')}">원본 이미지</button>`) : ''}
                   <button class="btn btn-sm" data-action="edit-contract" data-id="${esc(c.id)}">수정</button>
                   <button class="btn btn-sm" data-action="split-payment-for-contract" data-id="${esc(c.id)}">수금 분할</button>
                   <button class="btn btn-sm btn-danger" data-action="delete-contract" data-id="${esc(c.id)}">삭제</button>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         `}
       </div>
@@ -2600,11 +2730,14 @@
 
         <div class="card stack">
           <div>
-            <h3 class="card-title">📅 Google Calendar 자동 연동 (등록·삭제·알림 꺼짐)</h3>
+            <h3 class="card-title">📅 Google Calendar · 📂 Google Drive 통합 연동</h3>
             <div class="card-sub">
-              상태: ${window.LuminosGCal?.isConnected()
-                ? '<strong style="color:var(--emerald)">연결됨 — 저장 시 자동 등록(알림 꺼짐), 삭제 시 자동 삭제</strong>'
+              캘린더: ${window.LuminosGCal?.isConnected()
+                ? '<strong style="color:var(--emerald)">연결됨 (알림 꺼짐 자동 등록·삭제)</strong>'
                 : '<strong style="color:var(--amber)">미연결</strong>'}
+              · 드라이브: ${window.LuminosGDrive?.isConnected()
+                ? '<strong style="color:var(--emerald)">연결됨 (이미지·영상 전용 저장)</strong>'
+                : '<strong style="color:var(--amber)">재연결 필요 (Google Drive API 사용 설정)</strong>'}
             </div>
           </div>
           <div class="form-group">
@@ -2614,14 +2747,15 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="save-gcal-client-id">ID 저장</button>
             ${window.LuminosGCal?.isConnected()
-              ? `<button class="btn btn-danger btn-sm" data-action="gcal-disconnect">연결 해제</button>`
-              : `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">구글 캘린더 연결</button>`}
+              ? `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">${window.LuminosGDrive?.isConnected() ? '다시 연결' : '드라이브 권한 추가 연결'}</button>
+                 <button class="btn btn-danger btn-sm" data-action="gcal-disconnect">연결 해제</button>`
+              : `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">구글 캘린더·드라이브 연결</button>`}
           </div>
           <div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;">
             <strong>최초 1회 설정 (무료):</strong><br/>
-            1. Google Cloud Console → <strong>Google Calendar API</strong> 사용 설정<br/>
-            2. 사용자 인증 정보 → OAuth 클라이언트 ID(<strong>웹 애플리케이션</strong>) 생성<br/>
-            3. 승인된 JavaScript 원본에 <code>https://cheol7272.github.io</code> 와 <code>http://localhost:8080</code> 추가
+            1. Google Cloud Console → <strong>Google Calendar API</strong> 및 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener"><strong>Google Drive API</strong></a> 사용 설정<br/>
+            2. 위 버튼으로 연결하면 미팅(캘린더)과 이미지·영상(드라이브 전용 저장)이 한 번에 연동됩니다.<br/>
+            3. 웹/Supabase DB에는 텍스트와 드라이브 링크만 저장되어 디스크 용량을 최소화합니다.
           </div>
         </div>
 
@@ -3822,40 +3956,53 @@
     const setMsg = (m) => { if (statusEl) statusEl.textContent = m; };
 
     try {
-      setMsg('계약서 이미지를 PC 서버에 저장 중…');
-      const uploaded = await uploadImage(dataUrl, filename);
-      state.ocrDraft.uploadedUrl = uploaded.url;
-      state.ocrDraft.previewUrl = uploaded.url;
+      let driveUrl = '';
+      if (window.LuminosGDrive && window.LuminosGDrive.isConnected()) {
+        setMsg('계약서 이미지를 Google Drive에 저장 중…');
+        const uploaded = await uploadImage(dataUrl, filename);
+        driveUrl = uploaded.url || '';
+        state.ocrDraft.uploadedUrl = driveUrl;
+        state.ocrDraft.previewUrl = dataUrl;
+      } else {
+        setMsg('텍스트만 추출 중… (Google Drive 미연결 → 이미지 미저장)');
+        state.ocrDraft.uploadedUrl = '';
+        state.ocrDraft.previewUrl = dataUrl;
+      }
 
       setMsg('계약서 내용 자동 추출 중…');
-      const ocrResp = await api('/api/ocr', {
-        method: 'POST',
-        body: JSON.stringify({ dataUrl })
-      });
+      let ocrResp = { ok: false };
+      if (!state.cloudMode && isLocalOrigin()) {
+        try {
+          ocrResp = await api('/api/ocr', {
+            method: 'POST',
+            body: JSON.stringify({ dataUrl })
+          });
+        } catch { ocrResp = { ok: false }; }
+      }
 
       if (ocrResp.ok && ocrResp.data) {
         state.ocrDraft.fields = ocrResp.data;
-        state.ocrDraft.sourceLabel = `Gemini AI 추출 (${ocrResp.model || 'vision'})`;
-        toast('AI가 계약서 내용을 자동으로 추출했습니다!', 'success');
+        state.ocrDraft.sourceLabel = `Gemini AI 추출${driveUrl ? ' · Drive 저장' : ' · 텍스트만'}`;
+        toast('AI가 계약서 내용을 자동으로 추출했습니다!' + (driveUrl ? ' (원본은 Google Drive 저장)' : ''), 'success');
         render();
         return;
       }
 
       // Fallback: Try browser Tesseract.js OCR if available online
-      setMsg('API 키 미설정 → 브라우저 내 한글 OCR 시도 중…');
+      setMsg('브라우저 내 한글 OCR 시도 중…');
       try {
         const res = await window.AdFlowOCR.tryBrowserOcr(dataUrl, setMsg);
         if (res.parsed && (res.parsed.totalAmount > 0 || res.parsed.clientCompany || res.parsed.startDate)) {
           state.ocrDraft.fields = res.parsed;
-          state.ocrDraft.sourceLabel = '브라우저 OCR 추출 (검토 필요)';
-          toast('브라우저 OCR로 계약서 내용을 추출했습니다. 값을 확인해 주세요.', 'warn');
+          state.ocrDraft.sourceLabel = `브라우저 OCR${driveUrl ? ' · Drive 저장' : ' · 텍스트만'}`;
+          toast('브라우저 OCR로 계약서 내용을 추출했습니다.' + (driveUrl ? ' (원본은 Google Drive 저장)' : ' (이미지 미저장)'), 'warn');
         } else {
-          state.ocrDraft.sourceLabel = '이미지 저장 완료 (수동 확인)';
-          toast('이미지 저장 완료! 우측 입력란에서 내용을 확인·보정해 주세요.', 'warn');
+          state.ocrDraft.sourceLabel = driveUrl ? 'Drive 저장 완료 (수동 확인)' : '텍스트 수동 입력 (이미지 미저장)';
+          toast(driveUrl ? 'Google Drive 저장 완료! 우측 입력란에서 내용을 확인·보정해 주세요.' : '우측 입력란에 내용을 입력해 주세요. (Google Drive 연결 시 원본 저장 가능)', 'warn');
         }
       } catch {
-        state.ocrDraft.sourceLabel = '이미지 저장 완료 (수동 입력 모드)';
-        toast('이미지가 저장되었습니다. AI 키가 없어 수동 확인 모드로 전환했습니다.', 'warn');
+        state.ocrDraft.sourceLabel = driveUrl ? 'Drive 저장 완료 (수동 입력)' : '수동 입력 모드 (이미지 미저장)';
+        toast(driveUrl ? 'Google Drive에 원본이 저장되었습니다.' : 'Google Drive 미연결 상태라 이미지는 저장하지 않았습니다.', 'warn');
       }
       render();
     } catch (err) {
@@ -3937,25 +4084,34 @@
 
   function openContractEditModal(c) {
     if (!c) return;
+    const editMedia = Array.isArray(c.mediaAssets) ? c.mediaAssets.map((m) => ({ ...m })) : [];
     openModal({
       title: `계약 정보 수정 — ${c.clientCompany}`,
       bodyHtml: `
         <form id="ctrEditForm" class="form-grid">
           <div class="form-group">
-            <label>계약번호</label>
-            <input class="input" name="contractNumber" value="${esc(c.contractNumber || '')}" />
+            <label>계약일자</label>
+            <input type="date" class="input" name="signedDate" value="${esc(c.signedDate || '')}" />
           </div>
           <div class="form-group">
             <label>광고주 상호명 *</label>
             <input class="input" name="clientCompany" required value="${esc(c.clientCompany || '')}" />
           </div>
-          <div class="form-group full">
-            <label>계약명 *</label>
-            <input class="input" name="title" required value="${esc(c.title || '')}" />
+          <div class="form-group">
+            <label>사업자번호</label>
+            <input class="input" name="businessNumber" value="${esc(c.businessNumber || '')}" />
           </div>
           <div class="form-group">
-            <label>사업자등록번호</label>
-            <input class="input" name="businessNumber" value="${esc(c.businessNumber || '')}" />
+            <label>대표번호</label>
+            <input class="input" name="companyPhone" value="${esc(c.companyPhone || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>주소</label>
+            <input class="input" name="address" value="${esc(c.address || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>매체명 *</label>
+            <input class="input" name="title" required value="${esc(c.title || '')}" />
           </div>
           <div class="form-group">
             <label>담당자명</label>
@@ -4016,6 +4172,22 @@
             <label>기타 사항</label>
             <textarea class="textarea" name="notes">${esc(c.notes || '')}</textarea>
           </div>
+          <div class="form-group full">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <label style="margin:0;">광고 영상 / 포스터 (Google Drive 전용)</label>
+              <div style="display:flex;gap:6px;">
+                <label class="btn btn-sm btn-primary" style="cursor:pointer;height:28px;padding:0 10px;">
+                  ＋ 추가
+                  <input type="file" id="editCtrMediaFile" accept="image/*,video/*" multiple style="display:none;" />
+                </label>
+                <button type="button" class="btn btn-sm" id="editCtrMediaLink" style="height:28px;">＋ 링크</button>
+              </div>
+            </div>
+            <div id="editCtrMediaStatus" style="font-size:11.5px;font-weight:600;color:var(--primary);margin-bottom:4px;"></div>
+            <div id="editCtrMediaList" style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px dashed var(--border);border-radius:8px;background:var(--surface-alt);">
+              ${renderMediaAssetsRows(editMedia, 'data-edit-remove-media')}
+            </div>
+          </div>
         </form>
       `,
       footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
@@ -4023,6 +4195,31 @@
         const pt = box.querySelector('#editCtrPayType');
         const wrap = box.querySelector('#editCtrInstWrap');
         pt.onchange = () => wrap.classList.toggle('hidden', pt.value !== '할부');
+
+        const mediaListEl = box.querySelector('#editCtrMediaList');
+        const mediaStatusEl = box.querySelector('#editCtrMediaStatus');
+        const refreshEditMedia = () => {
+          mediaListEl.innerHTML = renderMediaAssetsRows(editMedia, 'data-edit-remove-media');
+          mediaListEl.querySelectorAll('[data-edit-remove-media]').forEach((rb) => {
+            rb.onclick = () => {
+              editMedia.splice(Number(rb.dataset.editRemoveMedia), 1);
+              refreshEditMedia();
+            };
+          });
+        };
+        refreshEditMedia();
+        const mf = box.querySelector('#editCtrMediaFile');
+        if (mf) {
+          mf.onchange = async (ev) => {
+            const added = await uploadMediaFilesToDrive(ev.target.files, (m) => { if (mediaStatusEl) mediaStatusEl.textContent = m; });
+            editMedia.push(...added);
+            mf.value = '';
+            refreshEditMedia();
+          };
+        }
+        const ml = box.querySelector('#editCtrMediaLink');
+        if (ml) ml.onclick = () => promptAddMediaLink(editMedia, refreshEditMedia);
+
         box.querySelector('#mCancel').onclick = closeModal;
         box.querySelector('#mSave').onclick = async () => {
           const form = box.querySelector('#ctrEditForm');
@@ -4034,10 +4231,12 @@
           const paymentType = fd.get('paymentType');
           await saveEntity('contracts', {
             ...c,
-            contractNumber: fd.get('contractNumber').trim(),
+            signedDate: fd.get('signedDate') || '',
             clientCompany: fd.get('clientCompany').trim(),
             title: fd.get('title').trim(),
             businessNumber: fd.get('businessNumber').trim(),
+            address: (fd.get('address') || '').trim(),
+            companyPhone: (fd.get('companyPhone') || '').trim(),
             contactName: fd.get('contactName').trim(),
             startDate: fd.get('startDate'),
             endDate: fd.get('endDate'),
@@ -4051,7 +4250,8 @@
             installmentMonths: paymentType === '할부' ? Math.max(2, toNum(fd.get('installmentMonths')) || 3) : 0,
             installmentDay: paymentType === '할부' ? Math.max(1, Math.min(31, toNum(fd.get('installmentDay')) || 15)) : 0,
             paymentTerms: fd.get('paymentTerms').trim(),
-            notes: fd.get('notes').trim()
+            notes: fd.get('notes').trim(),
+            mediaAssets: editMedia
           });
           closeModal();
           toast('계약 정보를 수정했습니다.', 'success');
@@ -4540,16 +4740,17 @@
             sourceLabel: '샘플 계약서 자동 추출 체험',
             fields: sample.extracted
           };
-          // Persist sample image to uploads so Android & PC both see it
-          try {
-            const up = await uploadImage(sample.dataUrl, sample.filename);
-            state.ocrDraft.uploadedUrl = up.url;
-            state.ocrDraft.previewUrl = up.url;
-          } catch { /* fallback dataUrl */ }
-          toast('샘플 계약서 이미지 생성 및 자동 추출 완료! 하단 저장 버튼을 눌러보세요.', 'success');
+          // Upload sample image ONLY if Google Drive is connected (no web/DB blob storage)
+          if (window.LuminosGDrive?.isConnected()) {
+            try {
+              const up = await uploadImage(sample.dataUrl, sample.filename);
+              if (up.url) state.ocrDraft.uploadedUrl = up.url;
+            } catch { /* ignore */ }
+          }
+          toast('샘플 계약서 내용 자동 추출 완료! 하단 저장 버튼을 눌러보세요.', 'success');
           render();
         }
-        if (act === 'clear-ocr-draft') { state.ocrDraft = null; render(); }
+        if (act === 'clear-ocr-draft') { state.ocrDraft = null; state.contractMediaDraft = []; render(); }
         if (act === 'run-ocr-again' && state.ocrDraft?.dataUrl) {
           await runContractUploadAndOcr(state.ocrDraft.dataUrl, state.ocrDraft.filename || 'contract.png');
         }
@@ -4735,10 +4936,13 @@
           }
           try {
             await window.LuminosGCal.connect();
-            toast('구글 캘린더 자동 연동 완료! 이제 저장 시 알림 꺼짐으로 자동 등록, 삭제 시 자동 삭제됩니다.', 'success');
+            const drvOk = window.LuminosGDrive?.isConnected();
+            toast(drvOk
+              ? '구글 캘린더 · 구글 드라이브 통합 연동 완료! 이제 이미지·영상도 드라이브에만 저장됩니다.'
+              : '구글 캘린더 연동 완료! (Google Drive 권한이 미포함됨 — Google Drive API 사용 설정 후 다시 연결해 주세요.)', drvOk ? 'success' : 'warn');
             render();
           } catch (err) {
-            toast('구글 캘린더 연결 실패: ' + err.message, 'error');
+            toast('구글 연결 실패: ' + err.message, 'error');
           }
         }
         if (act === 'gcal-disconnect') {
@@ -4999,6 +5203,40 @@
       };
     }
 
+    // Contract ad video/poster draft controls (in-place DOM update to preserve typed form fields)
+    const ctrMediaListEl = document.getElementById('ctrMediaDraftList');
+    const ctrMediaStatusEl = document.getElementById('ctrMediaStatusMsg');
+    const bindMediaDraftRemove = () => {
+      if (!ctrMediaListEl) return;
+      ctrMediaListEl.querySelectorAll('[data-remove-media-idx]').forEach((rb) => {
+        rb.onclick = () => {
+          state.contractMediaDraft.splice(Number(rb.dataset.removeMediaIdx), 1);
+          ctrMediaListEl.innerHTML = renderMediaAssetsRows(state.contractMediaDraft, 'data-remove-media-idx');
+          bindMediaDraftRemove();
+        };
+      });
+    };
+    const refreshCtrMediaDraft = () => {
+      if (!ctrMediaListEl) return;
+      ctrMediaListEl.innerHTML = renderMediaAssetsRows(state.contractMediaDraft, 'data-remove-media-idx');
+      bindMediaDraftRemove();
+    };
+    bindMediaDraftRemove();
+
+    const ctrMediaFile = document.getElementById('ctrMediaFileInput');
+    if (ctrMediaFile) {
+      ctrMediaFile.onchange = async (e) => {
+        const added = await uploadMediaFilesToDrive(e.target.files, (m) => { if (ctrMediaStatusEl) ctrMediaStatusEl.textContent = m; });
+        state.contractMediaDraft.push(...added);
+        ctrMediaFile.value = '';
+        refreshCtrMediaDraft();
+      };
+    }
+    const ctrMediaLinkBtn = document.getElementById('ctrMediaLinkBtn');
+    if (ctrMediaLinkBtn) {
+      ctrMediaLinkBtn.onclick = () => promptAddMediaLink(state.contractMediaDraft, refreshCtrMediaDraft);
+    }
+
     // Contract file inputs & drag-drop
     const f1 = document.getElementById('contractFileInput');
     const f2 = document.getElementById('contractGalleryInput');
@@ -5123,19 +5361,23 @@
         const installmentMonths = paymentType === '할부' ? Math.max(2, toNum(fd.get('installmentMonths')) || 3) : 0;
         const installmentDay = paymentType === '할부' ? Math.max(1, Math.min(31, toNum(fd.get('installmentDay')) || 15)) : 0;
         const ctrId = uid('ctr');
+        const signedDate = fd.get('signedDate') || todayStr();
+        const mediaAssets = (state.contractMediaDraft || []).filter((m) => m && !/^data:/i.test(m.url || ''));
         const contract = {
           id: ctrId,
-          contractNumber: fd.get('contractNumber').trim() || `C-${new Date().getFullYear()}-${String((state.db.contracts || []).length + 1).padStart(3, '0')}`,
+          contractNumber: state.ocrDraft?.fields?.contractNumber || `C-${new Date().getFullYear()}-${String((state.db.contracts || []).length + 1).padStart(3, '0')}`,
           leadId: state.ocrDraft?.fields?.leadId || '',
           quoteId: state.ocrDraft?.fields?.quoteId || '',
           title: fd.get('title').trim(),
           clientCompany: fd.get('clientCompany').trim(),
           businessNumber: fd.get('businessNumber').trim(),
+          address: (fd.get('address') || '').trim(),
+          companyPhone: (fd.get('companyPhone') || '').trim(),
           contactName: fd.get('contactName').trim(),
           contactPhone: fd.get('contactPhone').trim(),
           contactEmail: fd.get('contactEmail').trim(),
           mediaChannels: channels,
-          signedDate: state.ocrDraft?.fields?.signedDate || todayStr(),
+          signedDate,
           startDate,
           endDate,
           contractPeriod,
@@ -5149,7 +5391,8 @@
           installmentMonths,
           installmentDay,
           extractionSource: state.ocrDraft?.sourceLabel || '수동 등록',
-          imageUrl: state.ocrDraft?.uploadedUrl || '',
+          imageUrl: /^data:/i.test(state.ocrDraft?.uploadedUrl || '') ? '' : (state.ocrDraft?.uploadedUrl || ''),
+          mediaAssets,
           status: 'active',
           notes: (fd.get('notes') || '').trim()
         };
@@ -5219,6 +5462,7 @@
         }
 
         state.ocrDraft = null;
+        state.contractMediaDraft = [];
         toast('계약서·캠페인(종료 알림)·수금 스케줄이 한 번에 등록되었습니다!', 'success');
         render();
       };
