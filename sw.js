@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adflow-shell-v7';
+const CACHE_NAME = 'adflow-shell-v8';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,8 @@ const SHELL_ASSETS = [
   './cloud.js',
   './ocr.js',
   './manifest.webmanifest',
-  './icon.svg'
+  './luminos-logo.png',
+  './luminos-mark.png'
 ];
 
 self.addEventListener('install', (event) => {
