@@ -1274,6 +1274,7 @@
                       ${m.contactName ? `👤 ${esc(m.contactName)}` : ''}
                       ${m.phone ? ` · 📞 ${esc(m.phone)}` : ''}
                       ${m.type ? ` · ${esc(m.type)}` : ''}
+                      ${m.gcalEventId ? ` <span class="badge badge-emerald" style="margin-left:4px;">캘린더 자동연동</span>` : ''}
                     </div>
                     ${(m.notes || m.summary) ? `<div style="font-size:12.5px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:7px 10px;">${esc(m.notes || m.summary)}</div>` : ''}
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
@@ -1482,9 +1483,16 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">📝 미팅 텍스트 붙여넣기 자동 등록</h3>
-            <div class="card-sub">카톡/문자로 받은 미팅 양식을 그대로 붙여넣으면 항목이 자동 분리되고 구글 캘린더에 바로 연동됩니다.</div>
+            <div class="card-sub">
+              ${window.LuminosGCal?.isConnected()
+                ? '✅ <strong>구글 캘린더 자동 연동 중</strong> — 저장 시 자동 등록(알림 꺼짐), 삭제 시 캘린더에서도 자동 삭제됩니다.'
+                : '카톡/문자로 받은 미팅 양식을 붙여넣으면 항목이 자동 분리됩니다. (설정 탭에서 Google OAuth ID 연결 시 자동 등록·삭제 가능)'}
+            </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${window.LuminosGCal?.isConnected()
+              ? `<span class="badge badge-emerald" style="height:31px;">📅 자동연동 ON (알림끔)</span>`
+              : `<button class="btn btn-sm btn-soft" data-action="gcal-connect-quick">📅 구글 캘린더 연결</button>`}
             <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
             <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
           </div>
@@ -1579,7 +1587,7 @@
                   ${renderMeetingOutcomeSelect(m)}
                 </div>
                 <div class="entity-meta">
-                  <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')}</div>
+                  <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')} ${m.gcalEventId ? `<span class="badge badge-emerald">캘린더 자동연동</span>` : ''}</div>
                   ${m.contactName ? `<div>👤 담당자: ${esc(m.contactName)}</div>` : ''}
                   ${m.phone ? `<div>📞 연락처: ${esc(m.phone)}</div>` : ''}
                   ${(m.notes || m.summary) ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">${esc(m.notes || m.summary)}</div>` : ''}
@@ -2351,6 +2359,33 @@
             ${isLocalOrigin() && state.cloudMode && state.cloudUser ? `
               <button class="btn btn-sm btn-emerald" data-action="migrate-local-to-cloud">⬆️ 로컬 데이터 → Supabase 이관</button>
             ` : ''}
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">📅 Google Calendar 자동 연동 (등록·삭제·알림 꺼짐)</h3>
+            <div class="card-sub">
+              상태: ${window.LuminosGCal?.isConnected()
+                ? '<strong style="color:var(--emerald)">연결됨 — 저장 시 자동 등록(알림 꺼짐), 삭제 시 자동 삭제</strong>'
+                : '<strong style="color:var(--amber)">미연결</strong>'}
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Google OAuth 클라이언트 ID (웹 애플리케이션 유형)</label>
+            <input class="input" id="gcalClientIdInput" value="${esc(window.LuminosGCal?.getClientId() || '')}" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" data-action="save-gcal-client-id">ID 저장</button>
+            ${window.LuminosGCal?.isConnected()
+              ? `<button class="btn btn-danger btn-sm" data-action="gcal-disconnect">연결 해제</button>`
+              : `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">구글 캘린더 연결</button>`}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;">
+            <strong>최초 1회 설정 (무료):</strong><br/>
+            1. Google Cloud Console → <strong>Google Calendar API</strong> 사용 설정<br/>
+            2. 사용자 인증 정보 → OAuth 클라이언트 ID(<strong>웹 애플리케이션</strong>) 생성<br/>
+            3. 승인된 JavaScript 원본에 <code>https://cheol7272.github.io</code> 와 <code>http://localhost:8080</code> 추가
           </div>
         </div>
 
@@ -4428,8 +4463,50 @@
           const m = (state.db.meetings || []).find((x) => x.id === id);
           if (m) exportMeetingsIcs([m], `meeting_${m.company || 'event'}.ics`);
         }
+        if (act === 'save-gcal-client-id') {
+          const cid = (document.getElementById('gcalClientIdInput')?.value || '').trim();
+          window.LuminosGCal.setClientId(cid);
+          toast(cid ? 'Google OAuth 클라이언트 ID를 저장했습니다. 이제 연결 버튼을 누르세요!' : 'ID를 삭제했습니다.', 'success');
+          render();
+        }
+        if (act === 'gcal-connect-quick') {
+          if (!window.LuminosGCal?.getClientId()) {
+            toast('설정 탭에서 Google OAuth 클라이언트 ID를 먼저 입력해 주세요.', 'warn');
+            navigate('settings');
+            return;
+          }
+          try {
+            await window.LuminosGCal.connect();
+            toast('구글 캘린더 자동 연동 완료! 이제 저장 시 알림 꺼짐으로 자동 등록, 삭제 시 자동 삭제됩니다.', 'success');
+            render();
+          } catch (err) {
+            toast('구글 캘린더 연결 실패: ' + err.message, 'error');
+          }
+        }
+        if (act === 'gcal-disconnect') {
+          window.LuminosGCal.disconnect();
+          toast('구글 캘린더 연결을 해제했습니다.');
+          render();
+        }
         if (act === 'delete-meeting') {
-          if (confirm('이 미팅 기록을 삭제하시겠습니까?')) { await deleteEntity('meetings', id); toast('삭제되었습니다.'); }
+          const m = (state.db.meetings || []).find((x) => x.id === id);
+          if (!m) return;
+          if (!confirm('이 미팅 기록을 삭제하시겠습니까?' + (m.gcalEventId ? '\n(구글 캘린더에서도 함께 삭제됩니다.)' : ''))) return;
+          let gcalDeleted = false;
+          if (m.gcalEventId) {
+            if (window.LuminosGCal?.isConnected()) {
+              try {
+                await window.LuminosGCal.deleteMeetingEvent(m.gcalEventId);
+                gcalDeleted = true;
+              } catch (err) {
+                toast('구글 캘린더 삭제 실패: ' + err.message + ' (미팅 기록은 삭제됩니다)', 'warn');
+              }
+            } else {
+              toast('구글 캘린더 재연결이 필요해 캘린더 일정은 직접 삭제해 주세요.', 'warn');
+            }
+          }
+          await deleteEntity('meetings', id);
+          toast(gcalDeleted ? '미팅과 구글 캘린더 일정이 모두 삭제되었습니다.' : '삭제되었습니다.', 'success');
         }
         if (act === 'quote-from-meeting') {
           const m = (state.db.meetings || []).find((x) => x.id === id);
@@ -4445,6 +4522,9 @@
         if (!m) return;
         const nextOutcome = sel.value;
         await saveEntity('meetings', { ...m, outcome: nextOutcome });
+        if (m.gcalEventId && window.LuminosGCal?.isConnected()) {
+          window.LuminosGCal.updateMeetingEvent(m.gcalEventId, { ...m, outcome: nextOutcome }).catch(() => {});
+        }
         toast(`${m.company} 상태를 [${nextOutcome}](으)로 변경했습니다.`, 'success');
       };
     });
@@ -4589,6 +4669,15 @@
           nextActionDate
         };
         mtg.calendarUrl = buildGoogleCalendarUrl(mtg);
+        if (window.LuminosGCal?.isConnected()) {
+          try {
+            const ev = await window.LuminosGCal.createMeetingEvent(mtg);
+            mtg.gcalEventId = ev.id;
+            if (ev.htmlLink) mtg.calendarUrl = ev.htmlLink;
+          } catch (err) {
+            toast('캘린더 자동 등록 실패: ' + err.message, 'warn');
+          }
+        }
         await saveEntity('meetings', mtg);
         const rawPaste = document.getElementById('meetingPasteInput');
         if (rawPaste) rawPaste.value = '';
