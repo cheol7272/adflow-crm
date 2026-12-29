@@ -2116,7 +2116,11 @@
                 <input type="number" class="input" name="monthlyAmount" id="ctrMonthly" value="${esc(draft?.fields?.monthlyAmount ?? draft?.fields?.totalAmount ?? 0)}" />
               </div>
               <div class="form-group">
-                <label>총 계약금액 (VAT포함)</label>
+                <label>제작비 (VAT포함)</label>
+                <input type="number" class="input" name="productionCost" id="ctrProduction" value="${esc(draft?.fields?.productionCost ?? 0)}" placeholder="0" />
+              </div>
+              <div class="form-group full">
+                <label>총 계약금액 (VAT포함) <span style="font-weight:500;color:var(--text-muted);">(월광고비 × 개월수 + 제작비)</span></label>
                 <input type="number" class="input" name="totalAmount" id="ctrTotal" value="${esc(draft?.fields?.totalAmount ?? 0)}" />
               </div>
               <div class="form-group full">
@@ -2187,10 +2191,12 @@
                 </label>
                 <select class="select" name="splitPreset" id="ctrSplitPreset" style="width:auto;height:30px;padding:0 8px;font-size:12px;">
                   <option value="auto" selected>결제 형태 기준 자동 (할부/추출일정)</option>
+                  <option value="monthly">월납</option>
+                  <option value="10-90">계약금 10% / 잔금 90%</option>
+                  <option value="100">일시불 (100%)</option>
                   <option value="50-50">선금 50% / 잔금 50%</option>
                   <option value="40-30-30">계약금 40% / 중도 30% / 잔금 30%</option>
                   <option value="30-40-30">계약금 30% / 중도 40% / 잔금 30%</option>
-                  <option value="100">일시 수금 (100%)</option>
                 </select>
               </div>
               <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
@@ -2250,6 +2256,7 @@
                   ${c.address ? `<div>주소: ${esc(c.address)}</div>` : ''}
                   <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}${c.contractPeriod ? ` (${esc(c.contractPeriod)})` : ''}</div>
                   ${c.monthlyAmount ? `<div>월광고비 (VAT포함): <strong>${won(c.monthlyAmount)}</strong></div>` : ''}
+                  ${c.productionCost ? `<div>제작비 (VAT포함): <strong>${won(c.productionCost)}</strong></div>` : ''}
                   <div>결제조건: ${esc(c.paymentTerms || '-')}</div>
                   ${c.notes ? `<div>기타: ${esc(c.notes)}</div>` : ''}
                   ${mediaList.length ? `
@@ -4042,6 +4049,18 @@
     return result;
   }
 
+  function parsePeriodMonths(contractPeriod, startDate, endDate) {
+    const pTxt = String(contractPeriod || '').trim();
+    const m = pTxt.match(/(\d+(?:\.\d+)?)\s*개월/);
+    if (m) return Math.max(1, Math.round(Number(m[1])));
+    if (/^\d+$/.test(pTxt)) return Math.max(1, Number(pTxt));
+    if (startDate && endDate) {
+      const days = Math.max(1, Math.round((new Date(endDate + 'T00:00:00') - new Date(startDate + 'T00:00:00')) / 86400000));
+      return Math.max(1, Math.round(days / 30));
+    }
+    return 1;
+  }
+
   function buildPaymentSplits(preset, totalAmount, startDate, endDate, extractedSchedule, instOpts = null) {
     totalAmount = toNum(totalAmount);
     if (totalAmount <= 0) return [];
@@ -4052,11 +4071,38 @@
     if ((preset === 'auto' || preset === 'installment') && instOpts && instOpts.paymentType === '할부' && toNum(instOpts.months) >= 2) {
       return buildInstallmentSplits(totalAmount, s, instOpts.months, instOpts.day);
     }
+    if (preset === 'monthly') {
+      const months = Math.max(1, Math.min(36, toNum(instOpts?.months) || parsePeriodMonths(instOpts?.contractPeriod, s, e)));
+      const baseDay = toNum(instOpts?.day) || (s ? Number(s.split('-')[2]) : 15) || 15;
+      const base = new Date(s + 'T00:00:00');
+      const per = Math.floor(totalAmount / months);
+      const remainder = totalAmount - per * months;
+      const out = [];
+      for (let i = 0; i < months; i++) {
+        const target = new Date(base.getFullYear(), base.getMonth() + i, 1);
+        const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+        const dd = Math.min(baseDay, lastDay);
+        const dueDate = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+        out.push({
+          label: `${i + 1}회차 월납 (${i + 1}/${months})`,
+          dueDate,
+          amount: i === 0 ? per + remainder : per
+        });
+      }
+      return out;
+    }
     if ((preset === 'auto' || preset === 'extracted') && Array.isArray(extractedSchedule) && extractedSchedule.length > 0) {
       return extractedSchedule;
     }
     if (preset === '100') {
-      return [{ label: '일시 수금 (100%)', dueDate: s, amount: totalAmount }];
+      return [{ label: '일시불 (100%)', dueDate: s, amount: totalAmount }];
+    }
+    if (preset === '10-90') {
+      const a1 = Math.round(totalAmount * 0.1);
+      return [
+        { label: '1차 계약금 (10%)', dueDate: s, amount: a1 },
+        { label: '2차 잔금 (90%)', dueDate: e, amount: totalAmount - a1 }
+      ];
     }
     if (preset === '40-30-30') {
       const a1 = Math.round(totalAmount * 0.4), a2 = Math.round(totalAmount * 0.3);
@@ -4134,6 +4180,10 @@
             <input type="number" class="input" name="monthlyAmount" id="editCtrMonthly" value="${esc(c.monthlyAmount || c.totalAmount || 0)}" />
           </div>
           <div class="form-group">
+            <label>제작비 (VAT포함)</label>
+            <input type="number" class="input" name="productionCost" id="editCtrProduction" value="${esc(c.productionCost || 0)}" />
+          </div>
+          <div class="form-group full">
             <label>총 계약금액 (VAT포함)</label>
             <input type="number" class="input" name="totalAmount" id="editCtrTotal" value="${esc(c.totalAmount || 0)}" />
           </div>
@@ -4196,6 +4246,21 @@
         const wrap = box.querySelector('#editCtrInstWrap');
         pt.onchange = () => wrap.classList.toggle('hidden', pt.value !== '할부');
 
+        const em = box.querySelector('#editCtrMonthly');
+        const ep = box.querySelector('#editCtrProduction');
+        const et = box.querySelector('#editCtrTotal');
+        const ePer = box.querySelector('[name="contractPeriod"]');
+        const syncEditTotal = () => {
+          const mAmt = toNum(em?.value);
+          const pAmt = toNum(ep?.value);
+          if (mAmt <= 0 && pAmt <= 0) return;
+          const months = parsePeriodMonths(ePer?.value, box.querySelector('[name="startDate"]')?.value, box.querySelector('[name="endDate"]')?.value);
+          if (et) et.value = Math.round(mAmt * months + pAmt);
+        };
+        if (em) em.oninput = syncEditTotal;
+        if (ep) ep.oninput = syncEditTotal;
+        if (ePer) ePer.oninput = syncEditTotal;
+
         const mediaListEl = box.querySelector('#editCtrMediaList');
         const mediaStatusEl = box.querySelector('#editCtrMediaStatus');
         const refreshEditMedia = () => {
@@ -4227,6 +4292,7 @@
           const fd = new FormData(form);
           const total = toNum(fd.get('totalAmount'));
           const monthlyAmount = toNum(fd.get('monthlyAmount'));
+          const productionCost = toNum(fd.get('productionCost'));
           const supply = Math.round(total / 1.1);
           const paymentType = fd.get('paymentType');
           await saveEntity('contracts', {
@@ -4242,6 +4308,7 @@
             endDate: fd.get('endDate'),
             contractPeriod: (fd.get('contractPeriod') || '').trim(),
             monthlyAmount,
+            productionCost,
             supplyAmount: supply,
             vatAmount: total - supply,
             totalAmount: total,
@@ -4524,21 +4591,23 @@
           <div class="form-group">
             <label>분할 방식</label>
             <select class="select" id="splitMode">
+              <option value="monthly" ${!isInst ? 'selected' : ''}>월납</option>
+              <option value="10-90">계약금 10% / 잔금 90%</option>
+              <option value="100">일시불 (100%)</option>
               <option value="installment" ${isInst ? 'selected' : ''}>월 할부 분할</option>
-              <option value="50-50" ${!isInst ? 'selected' : ''}>선금 50% / 잔금 50%</option>
+              <option value="50-50">선금 50% / 잔금 50%</option>
               <option value="40-30-30">계약금 40% / 중도금 30% / 잔금 30%</option>
               <option value="30-40-30">계약금 30% / 중도금 40% / 잔금 30%</option>
-              <option value="100">일시 수금 (100%)</option>
             </select>
           </div>
-          <div class="form-grid ${isInst ? '' : 'hidden'}" id="splitInstBox">
+          <div class="form-grid" id="splitInstBox">
             <div class="form-group">
-              <label>할부 개월 수</label>
-              <input type="number" class="input" id="splitInstMonths" min="2" max="36" value="${esc(c.installmentMonths || 3)}" />
+              <label>개월 수 (월납/할부)</label>
+              <input type="number" class="input" id="splitInstMonths" min="1" max="36" value="${esc(c.installmentMonths || parsePeriodMonths(c.contractPeriod, c.startDate, c.endDate) || 3)}" />
             </div>
             <div class="form-group">
               <label>매월 결제일 (D일)</label>
-              <input type="number" class="input" id="splitInstDay" min="1" max="31" value="${esc(c.installmentDay || 15)}" />
+              <input type="number" class="input" id="splitInstDay" min="1" max="31" value="${esc(c.installmentDay || (c.startDate ? Number(c.startDate.split('-')[2]) : 15) || 15)}" />
             </div>
           </div>
         </div>
@@ -4547,13 +4616,20 @@
       onMount: (box) => {
         const modeSel = box.querySelector('#splitMode');
         const instBox = box.querySelector('#splitInstBox');
-        modeSel.onchange = () => instBox.classList.toggle('hidden', modeSel.value !== 'installment');
+        const syncBox = () => instBox.classList.toggle('hidden', modeSel.value !== 'installment' && modeSel.value !== 'monthly');
+        syncBox();
+        modeSel.onchange = syncBox;
         box.querySelector('#mCancel').onclick = closeModal;
         box.querySelector('#mSave').onclick = async () => {
           const mode = modeSel.value;
           const method = box.querySelector('#splitPayMethod').value;
-          const instOpts = mode === 'installment'
-            ? { paymentType: '할부', months: toNum(box.querySelector('#splitInstMonths').value) || 3, day: toNum(box.querySelector('#splitInstDay').value) || 15 }
+          const instOpts = (mode === 'installment' || mode === 'monthly')
+            ? {
+                paymentType: mode === 'installment' ? '할부' : '월납',
+                months: toNum(box.querySelector('#splitInstMonths').value) || parsePeriodMonths(c.contractPeriod, c.startDate, c.endDate),
+                day: toNum(box.querySelector('#splitInstDay').value) || 15,
+                contractPeriod: c.contractPeriod
+              }
             : null;
           const splits = buildPaymentSplits(mode, c.totalAmount, c.startDate, c.endDate, [], instOpts);
           for (const sp of splits) {
@@ -5255,26 +5331,24 @@
       };
     }
 
-    // Auto calc total from monthlyAmount (VAT included) × contractPeriod(months)
+    // Auto calc total from monthlyAmount (VAT included) × contractPeriod(months) + productionCost (VAT included)
     const monInp = document.getElementById('ctrMonthly');
+    const prodInp = document.getElementById('ctrProduction');
     const perInp = document.getElementById('ctrPeriod');
     const totInp = document.getElementById('ctrTotal');
     const syncCtrTotal = () => {
-      if (!monInp || !totInp) return;
-      const mAmt = toNum(monInp.value);
-      if (mAmt <= 0) return;
+      if (!totInp) return;
+      const mAmt = toNum(monInp?.value);
+      const pAmt = toNum(prodInp?.value);
+      if (mAmt <= 0 && pAmt <= 0) return;
       const pTxt = (perInp?.value || '').trim();
       const monthMatch = pTxt.match(/(\d+(?:\.\d+)?)\s*개월/);
-      if (monthMatch) {
-        totInp.value = Math.round(mAmt * Number(monthMatch[1]));
-      } else if (/^\d+$/.test(pTxt)) {
-        totInp.value = Math.round(mAmt * Number(pTxt));
-      } else {
-        totInp.value = mAmt;
-      }
+      const mult = monthMatch ? Number(monthMatch[1]) : (/^\d+$/.test(pTxt) ? Number(pTxt) : 1);
+      totInp.value = Math.round(mAmt * mult + pAmt);
       if (typeof totInp.dispatchEvent === 'function') totInp.dispatchEvent(new Event('input'));
     };
     if (monInp && totInp) monInp.oninput = syncCtrTotal;
+    if (prodInp && totInp) prodInp.oninput = syncCtrTotal;
     if (perInp && totInp) perInp.oninput = syncCtrTotal;
 
     // Payments month & calendar date selectors
@@ -5351,6 +5425,7 @@
         const fd = new FormData(ctrForm);
         const total = toNum(fd.get('totalAmount'));
         const monthlyAmount = toNum(fd.get('monthlyAmount'));
+        const productionCost = toNum(fd.get('productionCost'));
         const supply = Math.round(total / 1.1);
         const contractPeriod = (fd.get('contractPeriod') || '').trim();
         const startDate = fd.get('startDate') || todayStr();
@@ -5382,6 +5457,7 @@
           endDate,
           contractPeriod,
           monthlyAmount,
+          productionCost,
           supplyAmount: supply,
           vatAmount: total - supply,
           totalAmount: total,
@@ -5416,8 +5492,13 @@
         }
 
         if (fd.get('autoPayments') && total > 0) {
-          const instOpts = paymentType === '할부' ? { paymentType: '할부', months: installmentMonths, day: installmentDay } : null;
-          const splits = buildPaymentSplits(fd.get('splitPreset'), total, startDate, endDate, state.ocrDraft?.fields?.paymentSchedule, instOpts);
+          const splitPreset = fd.get('splitPreset');
+          const instOpts = paymentType === '할부'
+            ? { paymentType: '할부', months: installmentMonths, day: installmentDay, contractPeriod }
+            : (splitPreset === 'monthly'
+                ? { paymentType: '월납', months: parsePeriodMonths(contractPeriod, startDate, endDate), day: Number(startDate.split('-')[2]) || 15, contractPeriod }
+                : null);
+          const splits = buildPaymentSplits(splitPreset, total, startDate, endDate, state.ocrDraft?.fields?.paymentSchedule, instOpts);
           for (const sp of splits) {
             await saveEntity('payments', {
               id: uid('pay'),
