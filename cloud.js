@@ -335,12 +335,12 @@
       email: s.email,
       bankAccount: s.bank_account,
       defaultAlertDays: Number(s.default_alert_days ?? 7),
-      defaultFeeRate: Number(s.default_fee_rate ?? 15),
+      defaultFeeRate: Number(s.default_fee_rate ?? 0),
       vatIncludedByDefault: Boolean(s.vat_included_by_default)
     } : {
       agencyName: '루미노미디어', ceoName: '', businessNumber: '', address: '',
       phone: '', email: 'ktemplar@kakao.com', bankAccount: '', defaultAlertDays: 7,
-      defaultFeeRate: 10, vatIncludedByDefault: true
+      defaultFeeRate: 0, vatIncludedByDefault: true
     };
 
     const contracts = (ctrRes.data || []).map(fromRow.contracts);
@@ -402,7 +402,7 @@
       email: settings.email || '',
       bank_account: settings.bankAccount || '',
       default_alert_days: Number(settings.defaultAlertDays ?? 7),
-      default_fee_rate: Number(settings.defaultFeeRate ?? 15),
+      default_fee_rate: Number(settings.defaultFeeRate ?? 0),
       vat_included_by_default: Boolean(settings.vatIncludedByDefault),
       updated_at: new Date().toISOString()
     };
