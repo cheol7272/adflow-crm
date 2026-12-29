@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  const SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file';
+  const SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send';
   const CLIENT_ID_KEY = 'luminos_gcal_client_id';
   const TOKEN_KEY = 'luminos_gcal_token';
   const EXPIRY_KEY = 'luminos_gcal_token_exp';
@@ -89,6 +89,15 @@
           } else {
             localStorage.removeItem('luminos_gcal_has_drive');
           }
+          const hasGmail = !grantedScope || grantedScope.includes('gmail.send');
+          if (hasGmail) {
+            localStorage.setItem('luminos_gcal_has_gmail', '1');
+            if (global.LuminosGmail && global.LuminosGmail.setToken) {
+              global.LuminosGmail.setToken(resp.access_token, resp.expires_in);
+            }
+          } else {
+            localStorage.removeItem('luminos_gcal_has_gmail');
+          }
           resolve(resp.access_token);
         }
       });
@@ -105,6 +114,10 @@
     localStorage.removeItem('luminos_gcal_has_drive');
     if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
       global.LuminosGDrive.setToken('', 0);
+    }
+    localStorage.removeItem('luminos_gcal_has_gmail');
+    if (global.LuminosGmail && global.LuminosGmail.setToken) {
+      global.LuminosGmail.setToken('', 0);
     }
   }
 
@@ -169,6 +182,10 @@
     if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
       global.LuminosGDrive.setToken('', 0);
     }
+    localStorage.removeItem('luminos_gcal_has_gmail');
+    if (global.LuminosGmail && global.LuminosGmail.setToken) {
+      global.LuminosGmail.setToken('', 0);
+    }
       throw new Error('GCAL_TOKEN_EXPIRED');
     }
     if (!res.ok) {
@@ -206,6 +223,10 @@
     localStorage.removeItem('luminos_gcal_has_drive');
     if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
       global.LuminosGDrive.setToken('', 0);
+    }
+    localStorage.removeItem('luminos_gcal_has_gmail');
+    if (global.LuminosGmail && global.LuminosGmail.setToken) {
+      global.LuminosGmail.setToken('', 0);
     }
       throw new Error('GCAL_TOKEN_EXPIRED');
     }
