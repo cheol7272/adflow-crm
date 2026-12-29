@@ -307,6 +307,84 @@
     return tesseractPromise;
   }
 
+  function parseKoreanBusinessCardText(text) {
+    const rawLines = String(text || '').replace(/\r/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+    const full = rawLines.join('\n');
+
+    const emailMatch = full.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
+    const webMatch = full.match(/((?:https?:\/\/)?(?:www\.)?[a-zA-Z0-9-]+\.(?:co\.kr|kr|com|net|org|io|biz|me)(?:\/[^\s]*)?)/i);
+    const mobileMatch = full.match(/(01[016789][\s.-]?\d{3,4}[\s.-]?\d{4})/);
+
+    // Fax line specifically
+    let fax = '';
+    const faxMatch = full.match(/(?:FAX|F\.?|팩스)\s*[:：.]?\s*(0\d{1,2}[\s.-]?\d{3,4}[\s.-]?\d{4})/i);
+    if (faxMatch) fax = faxMatch[1].replace(/[\s.]/g, '-');
+
+    // Office / representative phone (excluding mobile & fax)
+    let phone = '';
+    const telMatch = full.match(/(?:TEL|T\.?|전화|대표번호)\s*[:：.]?\s*(1\d{3}-\d{4}|0\d{1,2}[\s.-]?\d{3,4}[\s.-]?\d{4})/i);
+    if (telMatch) {
+      phone = telMatch[1].replace(/[\s.]/g, '-');
+    } else {
+      const phones = full.match(/(1\d{3}-\d{4}|0(?:2|[3-6][1-5]|70|50\d?)[\s.-]?\d{3,4}[\s.-]?\d{4})/g) || [];
+      for (const p of phones) {
+        const norm = p.replace(/[\s.]/g, '-');
+        if (norm !== fax && !norm.startsWith('01')) { phone = norm; break; }
+      }
+    }
+
+    const mobile = mobileMatch ? mobileMatch[1].replace(/[\s.]/g, '-') : '';
+
+    // Address line (contains 시/구/로/길/번지/층/호)
+    const addrLine = rawLines.find((l) => /(?:서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주).*(?:시|군|구|로|길|동|읍|면)/.test(l) || /(?:대로|번길|\d+층|\d+호)/.test(l)) || '';
+
+    // Company line (주식회사, (주), 미디어, 재단, 클리닉, 스튜디오, Inc., Co., etc.)
+    let company = rawLines.find((l) => /(?:주식회사|\(주\)|㈜|유한회사|재단법인|재단|법인|미디어|마케팅|컴퍼니|스튜디오|에이전시|클리닉|병원|의원|학원|부동산|그룹|엔터|Co\.?,?\s*Ltd|Inc\.?)/i.test(l) && l !== addrLine) || '';
+
+    // Name + Title detection
+    let name = '';
+    let title = '';
+    const titleKw = '(?:대표이사|대표|이사|상무|전무|부사장|사장|회장|본부장|실장|부장|차장|과장|팀장|대리|주임|사원|매니저|디렉터|프로|원장|소장|국장|PD|CEO|CTO|CMO|CFO|Manager|Director)';
+    for (const line of rawLines) {
+      if (line === addrLine || line === company || /@|www\.|http|TEL|FAX|01\d|02-/i.test(line)) continue;
+      const m1 = line.match(new RegExp(`^([가-힣]{2,4})(?:\\s+([가-힣A-Za-z/\\s]*${titleKw}[가-힣A-Za-z/]*))?$`, 'i'));
+      const m2 = line.match(new RegExp(`(${titleKw})`, 'i'));
+      if (m1 && m1[1]) {
+        name = m1[1];
+        if (m1[2]) title = m1[2].trim();
+        break;
+      } else if (m2 && !title) {
+        title = line.slice(0, 28).trim();
+        const nm = line.replace(m2[0], '').match(/[가-힣]{2,4}/);
+        if (nm) name = nm[0];
+        if (name) break;
+      }
+    }
+
+    if (!company) {
+      company = rawLines.find((l) => l !== addrLine && !/@|www\.|http|01\d|TEL|FAX/i.test(l) && (!name || !l.includes(name))) || '';
+    }
+
+    // Filter out email domain matching website
+    let website = '';
+    if (webMatch && (!emailMatch || !emailMatch[1].endsWith(webMatch[1]))) {
+      website = webMatch[1];
+    }
+
+    return {
+      company: company.replace(/^\W+|\W+$/g, '').trim(),
+      name: name.trim(),
+      title: title.trim(),
+      mobile,
+      phone,
+      fax,
+      email: emailMatch ? emailMatch[1] : '',
+      address: addrLine.trim(),
+      website,
+      notes: ''
+    };
+  }
+
   async function tryBrowserOcr(dataUrl, onProgress) {
     const Tesseract = await loadTesseract();
     const res = await Tesseract.recognize(dataUrl, 'kor+eng', {
@@ -320,9 +398,24 @@
     return { text, parsed: parseKoreanContractText(text) };
   }
 
+  async function tryBusinessCardOcr(dataUrl, onProgress) {
+    const Tesseract = await loadTesseract();
+    const res = await Tesseract.recognize(dataUrl, 'kor+eng', {
+      logger: (m) => {
+        if (onProgress && m.status === 'recognizing text') {
+          onProgress('명함 문자 인식 중… ' + Math.round((m.progress || 0) * 100) + '%');
+        }
+      }
+    });
+    const text = (res && res.data && res.data.text) ? res.data.text : '';
+    return { text, parsed: parseKoreanBusinessCardText(text) };
+  }
+
   global.AdFlowOCR = {
     parseKoreanContractText,
+    parseKoreanBusinessCardText,
     generateSampleContract,
-    tryBrowserOcr
+    tryBrowserOcr,
+    tryBusinessCardOcr
   };
 })(window);
