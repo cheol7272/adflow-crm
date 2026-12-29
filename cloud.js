@@ -1,0 +1,439 @@
+/* AdFlow Cloud Adapter — Supabase Auth, Postgres DB (RLS), and Private Storage */
+(function (global) {
+  'use strict';
+
+  const DEFAULT_CONFIG = {
+    url: 'https://kwxzyyjelwglpvkompwi.supabase.co',
+    publishableKey: 'sb_publishable_S4WkL5TspsJ2wtUsi3oQFA_4BvPWq2t',
+    bucket: 'contract-images',
+    gdriveFolderId: '1psXVJMUNzMWhmICIT6fmT_SX9SVN58Z5',
+    gdriveFolderUrl: 'https://drive.google.com/drive/folders/1psXVJMUNzMWhmICIT6fmT_SX9SVN58Z5'
+  };
+
+  let client = null;
+  let currentUser = null;
+
+  function initClient() {
+    if (client) return client;
+    if (!global.supabase || !global.supabase.createClient) return null;
+    client = global.supabase.createClient(DEFAULT_CONFIG.url, DEFAULT_CONFIG.publishableKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    });
+    return client;
+  }
+
+  function isAvailable() {
+    return Boolean(initClient());
+  }
+
+  async function getSessionUser() {
+    const sb = initClient();
+    if (!sb) return null;
+    const { data, error } = await sb.auth.getSession();
+    if (error || !data?.session) {
+      currentUser = null;
+      return null;
+    }
+    currentUser = data.session.user;
+    return currentUser;
+  }
+
+  async function signUp(email, password) {
+    const sb = initClient();
+    if (!sb) throw new Error('Supabase SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+    const { data, error } = await sb.auth.signUp({ email, password });
+    if (error) throw error;
+    currentUser = data.session?.user || null;
+    return data;
+  }
+
+  async function signIn(email, password) {
+    const sb = initClient();
+    if (!sb) throw new Error('Supabase SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    currentUser = data.user || null;
+    return data;
+  }
+
+  async function signOut() {
+    const sb = initClient();
+    if (!sb) return;
+    await sb.auth.signOut();
+    currentUser = null;
+  }
+
+  // ---------- Mappers: app camelCase <-> Postgres snake_case ----------
+  const toRow = {
+    leads: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      company: x.company || '',
+      industry: x.industry || '',
+      business_number: x.businessNumber || '',
+      contact_name: x.contactName || '',
+      phone: x.phone || '',
+      email: x.email || '',
+      stage: x.stage || 'new',
+      source: x.source || '',
+      expected_budget: Number(x.expectedBudget || 0),
+      monthly_budget: Number(x.monthlyBudget || x.expectedBudget || 0),
+      total_budget: Number(x.totalBudget || 0),
+      ad_start_date: x.adStartDate || '',
+      ad_end_date: x.adEndDate || '',
+      payment_method: x.paymentMethod || '세금계산서',
+      payment_type: x.paymentType || '일시불',
+      installment_months: Number(x.installmentMonths || 0),
+      installment_day: Number(x.installmentDay || 0),
+      payment_period: x.paymentPeriod || '',
+      channels: Array.isArray(x.channels) ? x.channels : [],
+      owner: x.owner || '',
+      next_action_date: x.nextActionDate || '',
+      notes: x.notes || '',
+      created_at: x.createdAt || new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    }),
+    meetings: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      lead_id: x.leadId || '',
+      company: x.company || '',
+      branch: x.branch || '',
+      contact_name: x.contactName || '',
+      phone: x.phone || '',
+      meeting_date: x.date || '',
+      meeting_type: x.type || '',
+      attendees: x.attendees || '',
+      outcome: x.outcome || '',
+      summary: x.summary || '',
+      notes: x.notes || '',
+      raw_text: x.rawText || '',
+      calendar_url: x.calendarUrl || '',
+      next_step: x.nextStep || '',
+      next_action_date: x.nextActionDate || '',
+      updated_at: new Date().toISOString()
+    }),
+    quotes: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      quote_number: x.quoteNumber || '',
+      lead_id: x.leadId || '',
+      company: x.company || '',
+      contact_name: x.contactName || '',
+      contact_email: x.contactEmail || '',
+      contact_phone: x.contactPhone || '',
+      title: x.title || '',
+      issue_date: x.issueDate || '',
+      valid_until: x.validUntil || '',
+      ad_period: x.adPeriod || '',
+      payment_terms: x.paymentTerms || '',
+      status: x.status || 'draft',
+      vat_included: Boolean(x.vatIncluded),
+      discount: Number(x.discount || 0),
+      items: Array.isArray(x.items) ? x.items : [],
+      supply_amount: Number(x.supplyAmount || 0),
+      vat_amount: Number(x.vatAmount || 0),
+      total_amount: Number(x.totalAmount || 0),
+      notes: x.notes || '',
+      sent_at: x.sentAt || '',
+      updated_at: new Date().toISOString()
+    }),
+    contracts: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      contract_number: x.contractNumber || '',
+      lead_id: x.leadId || '',
+      quote_id: x.quoteId || '',
+      title: x.title || '',
+      client_company: x.clientCompany || '',
+      business_number: x.businessNumber || '',
+      contact_name: x.contactName || '',
+      contact_phone: x.contactPhone || '',
+      contact_email: x.contactEmail || '',
+      media_channels: Array.isArray(x.mediaChannels) ? x.mediaChannels : [],
+      signed_date: x.signedDate || '',
+      start_date: x.startDate || '',
+      end_date: x.endDate || '',
+      supply_amount: Number(x.supplyAmount || 0),
+      vat_amount: Number(x.vatAmount || 0),
+      total_amount: Number(x.totalAmount || 0),
+      payment_terms: x.paymentTerms || '',
+      payment_method: x.paymentMethod || '세금계산서',
+      payment_type: x.paymentType || '일시불',
+      installment_months: Number(x.installmentMonths || 0),
+      installment_day: Number(x.installmentDay || 0),
+      extraction_source: x.extractionSource || '',
+      image_path: x.imagePath || '',
+      image_url: x.imagePath ? '' : (x.imageUrl || ''),
+      status: x.status || 'active',
+      notes: x.notes || '',
+      updated_at: new Date().toISOString()
+    }),
+    campaigns: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      contract_id: x.contractId || '',
+      client_company: x.clientCompany || '',
+      name: x.name || '',
+      channels: Array.isArray(x.channels) ? x.channels : [],
+      start_date: x.startDate || '',
+      end_date: x.endDate || '',
+      budget: Number(x.budget || 0),
+      alert_days_before: Number(x.alertDaysBefore || 7),
+      owner: x.owner || '',
+      status: x.status || 'active',
+      notes: x.notes || '',
+      updated_at: new Date().toISOString()
+    }),
+    payments: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      contract_id: x.contractId || '',
+      client_company: x.clientCompany || '',
+      contract_title: x.contractTitle || '',
+      label: x.label || '',
+      due_date: x.dueDate || '',
+      amount: Number(x.amount || 0),
+      status: x.status || 'pending',
+      paid_date: x.paidDate || '',
+      tax_invoice_issued: Boolean(x.taxInvoiceIssued),
+      method: x.method || '세금계산서',
+      notes: x.notes || '',
+      updated_at: new Date().toISOString()
+    })
+  };
+
+  const fromRow = {
+    leads: (r) => ({
+      id: r.id, company: r.company, industry: r.industry, businessNumber: r.business_number,
+      contactName: r.contact_name, phone: r.phone, email: r.email, stage: r.stage,
+      source: r.source, expectedBudget: Number(r.expected_budget || 0),
+      monthlyBudget: Number(r.monthly_budget || r.expected_budget || 0),
+      totalBudget: Number(r.total_budget || 0),
+      adStartDate: r.ad_start_date || '',
+      adEndDate: r.ad_end_date || '',
+      paymentMethod: r.payment_method || '세금계산서',
+      paymentType: r.payment_type || '일시불',
+      installmentMonths: Number(r.installment_months || 0),
+      installmentDay: Number(r.installment_day || 0),
+      paymentPeriod: r.payment_period || '',
+      channels: Array.isArray(r.channels) ? r.channels : [], owner: r.owner,
+      nextActionDate: r.next_action_date, notes: r.notes, createdAt: r.created_at, updatedAt: r.updated_at
+    }),
+    meetings: (r) => ({
+      id: r.id, leadId: r.lead_id, company: r.company, branch: r.branch || '',
+      contactName: r.contact_name || '', phone: r.phone || '', date: r.meeting_date,
+      type: r.meeting_type, attendees: r.attendees, outcome: r.outcome,
+      summary: r.summary, notes: r.notes || '', rawText: r.raw_text || '',
+      calendarUrl: r.calendar_url || '', nextStep: r.next_step,
+      nextActionDate: r.next_action_date, updatedAt: r.updated_at
+    }),
+    quotes: (r) => ({
+      id: r.id, quoteNumber: r.quote_number, leadId: r.lead_id, company: r.company,
+      contactName: r.contact_name, contactEmail: r.contact_email, contactPhone: r.contact_phone,
+      title: r.title, issueDate: r.issue_date, validUntil: r.valid_until,
+      adPeriod: r.ad_period, paymentTerms: r.payment_terms, status: r.status,
+      vatIncluded: Boolean(r.vat_included), discount: Number(r.discount || 0),
+      items: Array.isArray(r.items) ? r.items : [],
+      supplyAmount: Number(r.supply_amount || 0), vatAmount: Number(r.vat_amount || 0),
+      totalAmount: Number(r.total_amount || 0), notes: r.notes, sentAt: r.sent_at, updatedAt: r.updated_at
+    }),
+    contracts: (r) => ({
+      id: r.id, contractNumber: r.contract_number, leadId: r.lead_id, quoteId: r.quote_id,
+      title: r.title, clientCompany: r.client_company, businessNumber: r.business_number,
+      contactName: r.contact_name, contactPhone: r.contact_phone, contactEmail: r.contact_email,
+      mediaChannels: Array.isArray(r.media_channels) ? r.media_channels : [],
+      signedDate: r.signed_date, startDate: r.start_date, endDate: r.end_date,
+      supplyAmount: Number(r.supply_amount || 0), vatAmount: Number(r.vat_amount || 0),
+      totalAmount: Number(r.total_amount || 0), paymentTerms: r.payment_terms,
+      paymentMethod: r.payment_method || '세금계산서', paymentType: r.payment_type || '일시불',
+      installmentMonths: Number(r.installment_months || 0), installmentDay: Number(r.installment_day || 0),
+      extractionSource: r.extraction_source, imagePath: r.image_path || '',
+      imageUrl: r.image_url || '', status: r.status, notes: r.notes, updatedAt: r.updated_at
+    }),
+    campaigns: (r) => ({
+      id: r.id, contractId: r.contract_id, clientCompany: r.client_company, name: r.name,
+      channels: Array.isArray(r.channels) ? r.channels : [],
+      startDate: r.start_date, endDate: r.end_date, budget: Number(r.budget || 0),
+      alertDaysBefore: Number(r.alert_days_before || 7), owner: r.owner,
+      status: r.status, notes: r.notes, updatedAt: r.updated_at
+    }),
+    payments: (r) => ({
+      id: r.id, contractId: r.contract_id, clientCompany: r.client_company,
+      contractTitle: r.contract_title, label: r.label, dueDate: r.due_date,
+      amount: Number(r.amount || 0), status: r.status, paidDate: r.paid_date,
+      taxInvoiceIssued: Boolean(r.tax_invoice_issued), method: r.method || '세금계산서',
+      notes: r.notes, updatedAt: r.updated_at
+    })
+  };
+
+  async function loadAll() {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+
+    const [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes] = await Promise.all([
+      sb.from('user_settings').select('*').eq('user_id', user.id).maybeSingle(),
+      sb.from('leads').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      sb.from('meetings').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      sb.from('quotes').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      sb.from('contracts').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      sb.from('campaigns').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
+      sb.from('payments').select('*').eq('user_id', user.id).order('due_date', { ascending: true })
+    ]);
+
+    for (const r of [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes]) {
+      if (r.error) throw r.error;
+    }
+
+    const s = setRes.data;
+    const settings = s ? {
+      agencyName: s.agency_name,
+      ceoName: s.ceo_name,
+      businessNumber: s.business_number,
+      address: s.address,
+      phone: s.phone,
+      email: s.email,
+      bankAccount: s.bank_account,
+      defaultAlertDays: Number(s.default_alert_days ?? 7),
+      defaultFeeRate: Number(s.default_fee_rate ?? 15),
+      vatIncludedByDefault: Boolean(s.vat_included_by_default)
+    } : {
+      agencyName: '애드플로우 마케팅', ceoName: '', businessNumber: '', address: '',
+      phone: '', email: user.email || '', bankAccount: '', defaultAlertDays: 7,
+      defaultFeeRate: 15, vatIncludedByDefault: false
+    };
+
+    const contracts = (ctrRes.data || []).map(fromRow.contracts);
+    // Attach signed URLs for private contract images
+    for (const c of contracts) {
+      if (c.imagePath) {
+        try {
+          const signed = await sb.storage.from(DEFAULT_CONFIG.bucket).createSignedUrl(c.imagePath, 3600);
+          if (signed.data?.signedUrl) c.imageUrl = signed.data.signedUrl;
+        } catch { /* ignore */ }
+      }
+    }
+
+    return {
+      version: Date.now(),
+      updatedAt: new Date().toISOString(),
+      settings,
+      dismissedAlerts: s && Array.isArray(s.dismissed_alerts) ? s.dismissed_alerts : [],
+      leads: (leadsRes.data || []).map(fromRow.leads),
+      meetings: (mtgsRes.data || []).map(fromRow.meetings),
+      quotes: (qtRes.data || []).map(fromRow.quotes),
+      contracts,
+      campaigns: (cmpRes.data || []).map(fromRow.campaigns),
+      payments: (payRes.data || []).map(fromRow.payments),
+      hasGeminiKey: false
+    };
+  }
+
+  async function upsertEntity(col, item) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+    const row = toRow[col](item, user.id);
+    const { error } = await sb.from(col).upsert(row, { onConflict: 'user_id,id' });
+    if (error) throw error;
+    return { ...item, updatedAt: row.updated_at };
+  }
+
+  async function removeEntity(col, id) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+    const { error } = await sb.from(col).delete().eq('user_id', user.id).eq('id', id);
+    if (error) throw error;
+  }
+
+  async function saveSettings(settings, dismissedAlerts = undefined) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+    const row = {
+      user_id: user.id,
+      agency_name: settings.agencyName || '애드플로우 마케팅',
+      ceo_name: settings.ceoName || '',
+      business_number: settings.businessNumber || '',
+      address: settings.address || '',
+      phone: settings.phone || '',
+      email: settings.email || '',
+      bank_account: settings.bankAccount || '',
+      default_alert_days: Number(settings.defaultAlertDays ?? 7),
+      default_fee_rate: Number(settings.defaultFeeRate ?? 15),
+      vat_included_by_default: Boolean(settings.vatIncludedByDefault),
+      updated_at: new Date().toISOString()
+    };
+    if (Array.isArray(dismissedAlerts)) row.dismissed_alerts = dismissedAlerts;
+    const { error } = await sb.from('user_settings').upsert(row, { onConflict: 'user_id' });
+    if (error) throw error;
+  }
+
+  async function uploadContractImage(dataUrl, filename) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const ext = (filename && filename.includes('.')) ? filename.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') : 'png';
+    const safeName = `contract_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext || 'png'}`;
+    const path = `${user.id}/${safeName}`;
+
+    const { error } = await sb.storage.from(DEFAULT_CONFIG.bucket).upload(path, blob, {
+      contentType: blob.type || 'image/png',
+      upsert: true
+    });
+    if (error) throw error;
+
+    const signed = await sb.storage.from(DEFAULT_CONFIG.bucket).createSignedUrl(path, 3600);
+    return {
+      ok: true,
+      imagePath: path,
+      url: signed.data?.signedUrl || dataUrl,
+      filename
+    };
+  }
+
+  async function migrateFromSnapshot(dbSnapshot) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+
+    await saveSettings(dbSnapshot.settings || {}, dbSnapshot.dismissedAlerts || []);
+
+    const cols = ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'];
+    let totalCount = 0;
+    for (const col of cols) {
+      const items = Array.isArray(dbSnapshot[col]) ? dbSnapshot[col] : [];
+      if (items.length === 0) continue;
+      const rows = items.map((x) => toRow[col](x, user.id));
+      const { error } = await sb.from(col).upsert(rows, { onConflict: 'user_id,id' });
+      if (error) throw error;
+      totalCount += rows.length;
+    }
+    return { ok: true, totalCount };
+  }
+
+  global.AdFlowCloud = {
+    config: DEFAULT_CONFIG,
+    isAvailable,
+    getSessionUser,
+    getUser: () => currentUser,
+    signUp,
+    signIn,
+    signOut,
+    loadAll,
+    upsertEntity,
+    removeEntity,
+    saveSettings,
+    uploadContractImage,
+    migrateFromSnapshot
+  };
+})(window);
