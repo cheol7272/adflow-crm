@@ -207,6 +207,21 @@
       method: x.method || '세금계산서',
       notes: x.notes || '',
       updated_at: new Date().toISOString()
+    }),
+    business_cards: (x, uid) => ({
+      user_id: uid,
+      id: x.id,
+      company: x.company || '',
+      name: x.name || '',
+      title: x.title || '',
+      mobile: x.mobile || '',
+      phone: x.phone || '',
+      fax: x.fax || '',
+      email: x.email || '',
+      address: x.address || '',
+      website: x.website || '',
+      notes: x.notes || '',
+      updated_at: new Date().toISOString()
     })
   };
 
@@ -273,6 +288,12 @@
       amount: Number(r.amount || 0), status: r.status, paidDate: r.paid_date,
       taxInvoiceIssued: Boolean(r.tax_invoice_issued), method: r.method || '세금계산서',
       notes: r.notes, updatedAt: r.updated_at
+    }),
+    business_cards: (r) => ({
+      id: r.id, company: r.company || '', name: r.name || '', title: r.title || '',
+      mobile: r.mobile || '', phone: r.phone || '', fax: r.fax || '',
+      email: r.email || '', address: r.address || '', website: r.website || '',
+      notes: r.notes || '', updatedAt: r.updated_at
     })
   };
 
@@ -281,17 +302,18 @@
     const user = currentUser || await getSessionUser();
     if (!sb || !user) throw new Error('로그인이 필요합니다.');
 
-    const [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes] = await Promise.all([
+    const [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes, cardRes] = await Promise.all([
       sb.from('user_settings').select('*').eq('user_id', user.id).maybeSingle(),
       sb.from('leads').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
       sb.from('meetings').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
       sb.from('quotes').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
       sb.from('contracts').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
       sb.from('campaigns').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }),
-      sb.from('payments').select('*').eq('user_id', user.id).order('due_date', { ascending: true })
+      sb.from('payments').select('*').eq('user_id', user.id).order('due_date', { ascending: true }),
+      sb.from('business_cards').select('*').eq('user_id', user.id).order('updated_at', { ascending: false })
     ]);
 
-    for (const r of [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes]) {
+    for (const r of [setRes, leadsRes, mtgsRes, qtRes, ctrRes, cmpRes, payRes, cardRes]) {
       if (r.error) throw r.error;
     }
 
@@ -335,6 +357,7 @@
       contracts,
       campaigns: (cmpRes.data || []).map(fromRow.campaigns),
       payments: (payRes.data || []).map(fromRow.payments),
+      business_cards: (cardRes.data || []).map(fromRow.business_cards),
       hasGeminiKey: false
     };
   }
@@ -413,7 +436,7 @@
 
     await saveSettings(dbSnapshot.settings || {}, dbSnapshot.dismissedAlerts || []);
 
-    const cols = ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'];
+    const cols = ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments', 'business_cards'];
     let totalCount = 0;
     for (const col of cols) {
       const items = Array.isArray(dbSnapshot[col]) ? dbSnapshot[col] : [];
