@@ -2738,10 +2738,6 @@
               <label>기본 광고 종료 알림 (일 전)</label>
               <input type="number" class="input" name="defaultAlertDays" value="${esc(s.defaultAlertDays ?? 7)}" min="1" max="60" />
             </div>
-            <div class="form-group">
-              <label>기본 수수료율 (%)</label>
-              <input type="number" class="input" name="defaultFeeRate" value="${esc(s.defaultFeeRate ?? 10)}" min="0" max="100" />
-            </div>
           </div>
           <div style="display:flex;justify-content:flex-end;">
             <button type="submit" class="btn btn-primary">설정 저장</button>
@@ -2941,7 +2937,7 @@
           <button class="quick-tile" data-q="quote">
             <div class="qt-icon">📄</div>
             <div class="qt-title">견적서 작성</div>
-            <div class="qt-desc">매체비·수수료·VAT 자동 계산</div>
+            <div class="qt-desc">매체비·VAT 자동 계산</div>
           </button>
           <button class="quick-tile" data-q="contract">
             <div class="qt-icon">📸</div>
@@ -3139,7 +3135,7 @@
           </div>
           <div class="form-group">
             <label>계약 매체 (쉼표 구분)</label>
-            <input class="input" name="channels" value="${esc((linked?.channels?.length ? linked.channels : (data.channels || [])).join(', '))}" placeholder="타운보드, 메타 광고, 네이버 검색광고" />
+            <input class="input" name="channels" value="${esc((linked?.channels?.length ? linked.channels : (data.channels || [])).join(', '))}" placeholder="엘리베이터 TV, 메타 광고, 네이버 검색광고" />
           </div>
           <div class="form-group">
             <label>담당 AE</label>
@@ -3417,31 +3413,14 @@
     return (n < 0 ? '마이너스 ' : '') + out;
   }
 
-  function calcPressFeeBreakdown(totalVatIncluded, pressFeePct = 10) {
+  function calcVatBreakdown(totalVatIncluded) {
     const total = Math.round(toNum(totalVatIncluded));
-    const rate = toNum(pressFeePct) / 100;
-    // Excel exact formula:
-    // O19 (공급가) = total / (1.1 * (1 + rate))
-    // O20 (부가세) = O19 * 0.1
-    // O21 (언론재단 수수료) = (O19 + O20) * rate
-    const supply = Math.round(total / (1.1 * (1 + rate)));
-    const vat = Math.round(supply * 0.1);
-    const fee = total - supply - vat;
-    return { supply, vat, fee, total };
+    const supply = Math.round(total / 1.1);
+    const vat = total - supply;
+    return { supply, vat, total };
   }
 
   function openQuoteModal(existing = null, fromLead = null) {
-    const s = state.db.settings || {};
-    const defaultNotes = [
-      '* 컨텐츠 제공시 영상 편집 무료',
-      '* 언론재단 수수료(10%) 포함 진행',
-      `* 송출기간 : ${addDays(todayStr(), 4).slice(2).replace(/-/g, '/')} ~ ${addDays(todayStr(), 17).slice(2).replace(/-/g, '/')} (14일간)`,
-      '* 계약 기간중 소재 교체 가능',
-      '* 아파트 리스트 별첨',
-      '* 1일 100회 이상 송출',
-      '* 추가할인 적용으로 대외비 요청드립니다.'
-    ].join('\n');
-
     const normalizeItem = (it) => ({
       branch: it.branch || '',
       name: it.name || '',
@@ -3465,32 +3444,30 @@
       contactPhone: fromLead?.phone || '',
       contactFax: '',
       quoteSubtitle: '단가 견적',
-      title: fromLead ? `${fromLead.company} 엘리베이터 광고 견적` : '타운보드 엘리베이터 15초 광고 견적',
+      title: fromLead ? `${fromLead.company} 광고 견적` : '',
       issueDate: todayStr(),
       validUntil: addDays(todayStr(), 14),
-      adPeriod: `${addDays(todayStr(), 4)} ~ ${addDays(todayStr(), 17)} (14일간)`,
-      paymentTerms: 'VAT 포함 / 재단 수수료 포함',
+      adPeriod: '',
+      paymentTerms: 'VAT 포함',
       status: 'draft',
       vatIncluded: true,
       discount: 0,
       items: [
-        { branch: '춘천시', name: '타운보드', spec: '594', period: '14일', unitPrice: '2번 시트 참조', amount: 1652893, note: '15초 기준' },
-        { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 165289, note: '부가세 10%' },
-        { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 181818, note: '언론재단 수수료 10%' }
+        { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 0, note: '' }
       ],
       apartmentListText: '',
-      notes: defaultNotes
+      notes: ''
     };
 
     const renderItemsHtml = () => q.items.map((it, idx) => `
       <tr data-row="${idx}">
-        <td style="width:90px;"><input class="input" data-f="branch" value="${esc(it.branch || '')}" placeholder="춘천시" /></td>
-        <td style="width:105px;"><input class="input" data-f="name" value="${esc(it.name || '')}" placeholder="타운보드" /></td>
-        <td style="width:68px;"><input class="input" data-f="spec" value="${esc(it.spec || '')}" placeholder="594" /></td>
-        <td style="width:68px;"><input class="input" data-f="period" value="${esc(it.period || '')}" placeholder="14일" /></td>
-        <td style="width:110px;"><input class="input" data-f="unitPrice" value="${esc(it.unitPrice ?? '')}" placeholder="단가/참조" /></td>
+        <td style="width:90px;"><input class="input" data-f="branch" value="${esc(it.branch || '')}" placeholder="지점" /></td>
+        <td style="width:105px;"><input class="input" data-f="name" value="${esc(it.name || '')}" placeholder="매체명" /></td>
+        <td style="width:68px;"><input class="input" data-f="spec" value="${esc(it.spec || '')}" placeholder="규격" /></td>
+        <td style="width:68px;"><input class="input" data-f="period" value="${esc(it.period || '')}" placeholder="기간" /></td>
+        <td style="width:110px;"><input class="input" data-f="unitPrice" value="${esc(it.unitPrice ?? '')}" placeholder="단가" /></td>
         <td style="width:115px;"><input type="number" class="input num" data-f="amount" value="${esc(toNum(it.amount))}" /></td>
-        <td><input class="input" data-f="note" value="${esc(it.note || '')}" placeholder="15초 기준" /></td>
+        <td><input class="input" data-f="note" value="${esc(it.note || '')}" placeholder="비고" /></td>
         <td style="width:34px;text-align:center;"><button type="button" class="btn btn-sm btn-danger" data-del-row="${idx}">✕</button></td>
       </tr>
     `).join('');
@@ -3524,11 +3501,11 @@
             </div>
             <div class="form-group">
               <label>수신 업체명 (귀 중) *</label>
-              <input class="input" name="company" required value="${esc(q.company)}" placeholder="예: 춘천문화재단" />
+              <input class="input" name="company" required value="${esc(q.company)}" placeholder="업체명 입력" />
             </div>
             <div class="form-group">
               <label>담당자</label>
-              <input class="input" name="contactName" value="${esc(q.contactName)}" placeholder="예: 남세은 주임님" />
+              <input class="input" name="contactName" value="${esc(q.contactName)}" placeholder="담당자명" />
             </div>
             <div class="form-group">
               <label>TEL 전화번호</label>
@@ -3544,27 +3521,25 @@
             </div>
             <div class="form-group">
               <label>견적 제목 (내부 관리·메일 제목)</label>
-              <input class="input" name="title" required value="${esc(q.title)}" />
+              <input class="input" name="title" required value="${esc(q.title)}" placeholder="예: 엘리베이터 광고 견적" />
             </div>
             <div class="form-group">
               <label>송출 / 집행 기간</label>
-              <input class="input" name="adPeriod" value="${esc(q.adPeriod || '')}" placeholder="26/12/07 ~ 26/12/20 (14일간)" />
+              <input class="input" name="adPeriod" value="${esc(q.adPeriod || '')}" placeholder="예: 2027-01-01 ~ 2027-01-31 (1개월)" />
             </div>
             <div class="form-group">
               <label>결제/포함 안내 (우측 하단 표기)</label>
-              <input class="input" name="paymentTerms" value="${esc(q.paymentTerms || 'VAT 포함 / 재단 수수료 포함')}" />
+              <input class="input" name="paymentTerms" value="${esc(q.paymentTerms || 'VAT 포함')}" placeholder="VAT 포함" />
             </div>
           </div>
 
           <!-- 총액 역산 계산기 -->
           <div class="pay-opt-box">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:12.5px;color:var(--primary);">🧮 최종 견적 총액 역산 계산기 (공급가 + 부가세 10% + 언론재단 수수료)</strong>
+              <strong style="font-size:12.5px;color:var(--primary);">🧮 최종 견적 총액 역산 계산기 (공급가 + 부가세 10%)</strong>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <input type="number" class="input" id="revTotalInp" value="${esc(calcTotal() || 2000000)}" style="width:130px;padding:5px 8px;" placeholder="최종 총액" />
-                <span style="font-size:12px;">원 · 수수료</span>
-                <input type="number" class="input" id="revFeePctInp" value="10" style="width:60px;padding:5px 6px;" min="0" max="50" />
-                <span style="font-size:12px;">%</span>
+                <input type="number" class="input" id="revTotalInp" value="${esc(calcTotal() || '')}" style="width:140px;padding:5px 8px;" placeholder="최종 총액 (VAT포함)" />
+                <span style="font-size:12px;">원</span>
                 <button type="button" class="btn btn-sm btn-primary" id="btnRevCalc">역산 적용</button>
               </div>
             </div>
@@ -3651,21 +3626,17 @@
 
         box.querySelector('#btnRevCalc').onclick = () => {
           const total = toNum(box.querySelector('#revTotalInp').value);
-          const feePct = toNum(box.querySelector('#revFeePctInp').value);
           if (total <= 0) { toast('총액을 입력해 주세요.', 'warn'); return; }
-          const b = calcPressFeeBreakdown(total, feePct);
-          const first = q.items[0] || { branch: '', name: '타운보드', spec: '', period: '14일', unitPrice: '2번 시트 참조', note: '15초 기준' };
+          const b = calcVatBreakdown(total);
+          const first = q.items[0] || { branch: '', name: '', spec: '', period: '', unitPrice: '', note: '' };
           q.items = [
-            { ...first, amount: b.supply, note: first.note || '15초 기준' },
+            { ...first, amount: b.supply, note: first.note || '공급가액' },
             { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: b.vat, note: '부가세 10%' }
           ];
-          if (feePct > 0) {
-            q.items.push({ branch: '', name: '', spec: '', period: '', unitPrice: '', amount: b.fee, note: `언론재단 수수료 ${feePct}%` });
-          }
           body.innerHTML = renderItemsHtml();
           bindRows();
           refreshSum();
-          toast(`총액 ${won(total)} 기준 공급가·부가세·수수료(${feePct}%) 역산 완료!`, 'success');
+          toast(`총액 ${won(total)} 기준 공급가·부가세(10%) 역산 완료!`, 'success');
         };
 
         bindRows();
@@ -3821,7 +3792,7 @@
             <td class="offer-price-vat">VAT포함</td>
           </tr>
         </table>
-        <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || '재단 수수료 포함')}</div>
+        <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || 'VAT 포함')}</div>
 
         <div class="offer-section-bar">
           <span>홍보비용</span>
@@ -5702,7 +5673,7 @@
           email: fd.get('email').trim(),
           bankAccount: fd.get('bankAccount').trim(),
           defaultAlertDays: Math.max(1, toNum(fd.get('defaultAlertDays')) || 7),
-          defaultFeeRate: toNum(fd.get('defaultFeeRate'))
+          defaultFeeRate: 0
         };
         if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
           await window.AdFlowCloud.saveSettings(payload, state.db.dismissedAlerts || []);
