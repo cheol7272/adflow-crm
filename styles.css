@@ -1076,6 +1076,48 @@ table.data-table {
 .cal-dots { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
 .cal-amt { font-size: 10px; font-weight: 700; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
+/* Full-page Cloud Login Screen (External Web & Android APK) */
+body.auth-locked .sidebar,
+body.auth-locked .topbar,
+body.auth-locked .bottom-nav,
+body.auth-locked .tab-search-wrap {
+  display: none !important;
+}
+body.auth-locked .content {
+  padding: 20px 16px !important;
+  max-width: 100%;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-card {
+  width: 100%;
+  max-width: 410px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  padding: 30px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.login-logo {
+  display: block;
+  max-width: 220px;
+  width: 100%;
+  height: auto;
+  margin: 0 auto 2px;
+  object-fit: contain;
+}
+.login-sub {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: -8px 0 4px;
+}
+
 /* Bottom Nav */
 .bottom-nav { display: none; }
 
