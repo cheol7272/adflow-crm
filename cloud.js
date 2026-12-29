@@ -338,9 +338,9 @@
       defaultFeeRate: Number(s.default_fee_rate ?? 15),
       vatIncludedByDefault: Boolean(s.vat_included_by_default)
     } : {
-      agencyName: '애드플로우 마케팅', ceoName: '', businessNumber: '', address: '',
-      phone: '', email: user.email || '', bankAccount: '', defaultAlertDays: 7,
-      defaultFeeRate: 15, vatIncludedByDefault: false
+      agencyName: '루미노미디어', ceoName: '', businessNumber: '', address: '',
+      phone: '', email: 'ktemplar@kakao.com', bankAccount: '', defaultAlertDays: 7,
+      defaultFeeRate: 10, vatIncludedByDefault: true
     };
 
     const contracts = (ctrRes.data || []).map(fromRow.contracts);
