@@ -1,4 +1,4 @@
-const CACHE_NAME = 'luminos-shell-v19';
+const CACHE_NAME = 'luminos-shell-v20';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   './app.js',
   './cloud.js',
   './gcal.js',
+  './gdrive.js',
   './ocr.js',
   './manifest.webmanifest',
   './luminos-logo.png',
