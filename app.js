@@ -37,6 +37,8 @@
     tabSearch: { leads: '', meetings: '', quotes: '', contracts: '', payments: '' },
     leadStageFilter: 'all',
     quoteStatusFilter: 'all',
+    quoteSubTab: 'quotes',
+    cardDraft: null,
     campaignFilter: 'all',
     paymentFilter: 'all',
     paymentMonth: '',
@@ -152,7 +154,9 @@
     const inp = document.getElementById('tabSearchInput');
     const clr = document.getElementById('tabSearchClear');
     if (!wrap || !inp || !clr) return;
-    const ph = TAB_SEARCH_META[state.view];
+    const ph = state.view === 'quotes' && state.quoteSubTab === 'cards'
+      ? '명함 상호명, 성함, 직함, 연락처, 이메일, 주소 검색...'
+      : TAB_SEARCH_META[state.view];
     if (!ph) {
       wrap.classList.add('hidden');
       return;
@@ -1606,15 +1610,247 @@
     `;
   }
 
-  // ---------- ③ Quotes View ----------
+  // ---------- ③ Quotes & Business Cards (OCR Text-Only) View ----------
+  function renderQuotesSubTabs() {
+    const qCnt = (state.db.quotes || []).length;
+    const cCnt = (state.db.business_cards || []).length;
+    return `
+      <div class="seg-toggle" style="margin-bottom:14px;">
+        <button type="button" class="seg-btn ${state.quoteSubTab === 'quotes' ? 'active' : ''}" data-quote-subtab="quotes">📄 견적서 목록 (${qCnt})</button>
+        <button type="button" class="seg-btn ${state.quoteSubTab === 'cards' ? 'active' : ''}" data-quote-subtab="cards">📇 명함 관리 · OCR (${cCnt})</button>
+      </div>
+    `;
+  }
+
+  function renderBusinessCardsPanel() {
+    const cards = (state.db.business_cards || []).filter((c) =>
+      matchSearch(c.company, c.name, c.title, c.mobile, c.phone, c.fax, c.email, c.address, c.notes)
+    );
+    const d = state.cardDraft || { fields: {} };
+    const f = d.fields || {};
+
+    return `
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📇 명함 OCR 등록 (텍스트만 저장)</h3>
+            <div class="card-sub">명함 이미지는 Google Drive·스토리지·서버에 <strong>저장하지 않으며</strong>, 추출된 텍스트 정보만 저장됩니다.</div>
+          </div>
+          ${state.cardDraft ? `<button class="btn btn-sm" data-action="clear-card-draft">초기화</button>` : ''}
+        </div>
+
+        <div class="ocr-layout">
+          <div>
+            <div class="dropzone" id="cardDropzone" style="min-height:190px;">
+              ${d.previewUrl ? `
+                <img src="${esc(d.previewUrl)}" alt="명함 임시 미리보기" class="contract-preview-img" style="max-height:220px;" />
+                <div style="font-size:11.5px;color:var(--text-muted);">임시 미리보기 (저장 시 이미지는 즉시 파기됩니다)</div>
+              ` : `
+                <div style="font-size:34px;">📇</div>
+                <div style="font-weight:750;">명함을 촬영하거나 이미지를 올리세요</div>
+                <div style="font-size:12px;color:var(--text-muted);">이미지는 저장되지 않고 문자만 자동 인식합니다</div>
+              `}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                  📷 명함 촬영 / 선택
+                  <input type="file" id="cardCameraInput" accept="image/*" capture="environment" style="display:none;" />
+                </label>
+                <label class="btn btn-sm" style="cursor:pointer;">
+                  📁 파일 선택
+                  <input type="file" id="cardFileInput" accept="image/*" style="display:none;" />
+                </label>
+              </div>
+              <div id="cardOcrStatus" style="font-size:12px;font-weight:650;color:var(--primary);"></div>
+            </div>
+          </div>
+
+          <form id="cardSaveForm" class="stack" style="gap:10px;">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>상호명 / 회사명 *</label>
+                <input class="input" name="company" required value="${esc(f.company || '')}" />
+              </div>
+              <div class="form-group">
+                <label>성함 / 담당자명 *</label>
+                <input class="input" name="name" required value="${esc(f.name || '')}" />
+              </div>
+              <div class="form-group">
+                <label>부서 / 직함</label>
+                <input class="input" name="title" value="${esc(f.title || '')}" />
+              </div>
+              <div class="form-group">
+                <label>휴대폰</label>
+                <input class="input" name="mobile" value="${esc(f.mobile || '')}" />
+              </div>
+              <div class="form-group">
+                <label>대표 / 유선전화</label>
+                <input class="input" name="phone" value="${esc(f.phone || '')}" />
+              </div>
+              <div class="form-group">
+                <label>팩스번호</label>
+                <input class="input" name="fax" value="${esc(f.fax || '')}" />
+              </div>
+              <div class="form-group">
+                <label>이메일</label>
+                <input type="email" class="input" name="email" value="${esc(f.email || '')}" />
+              </div>
+              <div class="form-group">
+                <label>홈페이지</label>
+                <input class="input" name="website" value="${esc(f.website || '')}" />
+              </div>
+              <div class="form-group full">
+                <label>주소</label>
+                <input class="input" name="address" value="${esc(f.address || '')}" />
+              </div>
+              <div class="form-group full">
+                <label>메모</label>
+                <input class="input" name="notes" value="${esc(f.notes || '')}" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-sm btn-soft" data-card-save-mode="quote">💾 저장 후 견적서 작성</button>
+              <button type="submit" class="btn btn-sm btn-primary" data-card-save-mode="save">💾 명함 텍스트 저장</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">저장된 명함 목록 (${cards.length}건)</h3>
+            <div class="card-sub">상단 검색창에서 상호명·성함·전화번호·이메일로 바로 검색할 수 있습니다</div>
+          </div>
+        </div>
+        ${cards.length === 0 ? `<div class="empty-state"><strong>저장된 명함이 없습니다.</strong>상단에서 명함을 촬영하거나 직접 입력해 저장해 보세요.</div>` : `
+          <div class="entity-grid">
+            ${cards.map((c) => `
+              <div class="entity-card">
+                <div class="entity-card-top">
+                  <div>
+                    <h3 class="entity-title">${esc(c.name || '-')} ${c.title ? `<span style="font-size:12.5px;font-weight:600;color:var(--text-secondary);">· ${esc(c.title)}</span>` : ''}</h3>
+                    <div class="entity-sub"><strong>${esc(c.company || '상호 미입력')}</strong></div>
+                  </div>
+                  <span class="badge badge-neutral">텍스트</span>
+                </div>
+                <div class="entity-meta">
+                  ${c.mobile ? `<div>📱 <a href="tel:${esc(c.mobile)}">${esc(c.mobile)}</a></div>` : ''}
+                  ${c.phone ? `<div>☎️ <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>` : ''}
+                  ${c.fax ? `<div>📠 ${esc(c.fax)}</div>` : ''}
+                  ${c.email ? `<div>✉️ <a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div>` : ''}
+                  ${c.address ? `<div>📍 ${esc(c.address)}</div>` : ''}
+                  ${c.website ? `<div>🌐 ${esc(c.website)}</div>` : ''}
+                  ${c.notes ? `<div style="margin-top:3px;padding:6px 8px;background:var(--surface-alt);border-radius:7px;color:var(--text-secondary);">${esc(c.notes)}</div>` : ''}
+                </div>
+                <div class="entity-actions">
+                  <button class="btn btn-sm btn-primary" data-action="quote-from-card" data-id="${esc(c.id)}">📄 견적서 작성</button>
+                  <button class="btn btn-sm" data-action="edit-card" data-id="${esc(c.id)}">수정</button>
+                  <button class="btn btn-sm btn-danger" data-action="delete-card" data-id="${esc(c.id)}">삭제</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  function openCardEditModal(card) {
+    if (!card) return;
+    openModal({
+      title: `명함 수정 — ${card.company || card.name}`,
+      bodyHtml: `
+        <form id="cardEditForm" class="form-grid">
+          <div class="form-group"><label>상호명 *</label><input class="input" name="company" required value="${esc(card.company || '')}" /></div>
+          <div class="form-group"><label>성함 *</label><input class="input" name="name" required value="${esc(card.name || '')}" /></div>
+          <div class="form-group"><label>부서/직함</label><input class="input" name="title" value="${esc(card.title || '')}" /></div>
+          <div class="form-group"><label>휴대폰</label><input class="input" name="mobile" value="${esc(card.mobile || '')}" /></div>
+          <div class="form-group"><label>대표/유선전화</label><input class="input" name="phone" value="${esc(card.phone || '')}" /></div>
+          <div class="form-group"><label>팩스</label><input class="input" name="fax" value="${esc(card.fax || '')}" /></div>
+          <div class="form-group"><label>이메일</label><input class="input" name="email" value="${esc(card.email || '')}" /></div>
+          <div class="form-group"><label>홈페이지</label><input class="input" name="website" value="${esc(card.website || '')}" /></div>
+          <div class="form-group full"><label>주소</label><input class="input" name="address" value="${esc(card.address || '')}" /></div>
+          <div class="form-group full"><label>메모</label><input class="input" name="notes" value="${esc(card.notes || '')}" /></div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#cardEditForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          await saveEntity('business_cards', {
+            ...card,
+            company: fd.get('company').trim(),
+            name: fd.get('name').trim(),
+            title: fd.get('title').trim(),
+            mobile: fd.get('mobile').trim(),
+            phone: fd.get('phone').trim(),
+            fax: fd.get('fax').trim(),
+            email: fd.get('email').trim(),
+            website: fd.get('website').trim(),
+            address: fd.get('address').trim(),
+            notes: fd.get('notes').trim()
+          });
+          closeModal();
+          toast('명함 정보를 수정했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  async function handleCardImageFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const dataUrl = ev.target.result;
+      state.cardDraft = { previewUrl: dataUrl, fields: {} };
+      render();
+      const statusEl = document.getElementById('cardOcrStatus');
+      const setMsg = (m) => { if (statusEl) statusEl.textContent = m; };
+
+      // 1) Try local server Gemini Vision (in-memory only, NO disk save!)
+      if (isLocalOrigin() && !state.cloudMode) {
+        try {
+          setMsg('명함 AI 텍스트 추출 중… (이미지 미저장)');
+          const resp = await api('/api/ocr-card', { method: 'POST', body: JSON.stringify({ dataUrl }) });
+          if (resp.ok && resp.data) {
+            state.cardDraft.fields = resp.data;
+            render();
+            toast('AI로 명함 텍스트를 추출했습니다! 확인 후 저장하세요.', 'success');
+            return;
+          }
+        } catch { /* fallback to browser OCR */ }
+      }
+
+      // 2) Browser Tesseract.js OCR (works on GitHub Pages, Android APK, and PC without API key!)
+      try {
+        setMsg('브라우저 내 한글 명함 OCR 인식 중… (이미지 미저장)');
+        const res = await window.AdFlowOCR.tryBusinessCardOcr(dataUrl, setMsg);
+        state.cardDraft.fields = res.parsed || {};
+        render();
+        toast('명함 텍스트 인식 완료! 오타가 없는지 확인 후 저장하세요.', 'success');
+      } catch {
+        setMsg('자동 인식에 실패했습니다. 우측 입력란에 직접 입력해 저장해 주세요.');
+        toast('OCR 인식 실패 — 수동 입력으로 저장할 수 있습니다.', 'warn');
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   function renderQuotes() {
     const db = state.db;
+    if (state.quoteSubTab === 'cards') {
+      return renderQuotesSubTabs() + renderBusinessCardsPanel();
+    }
     const quotes = (db.quotes || []).filter((q) => {
       if (state.quoteStatusFilter !== 'all' && q.status !== state.quoteStatusFilter) return false;
       return matchSearch(q.quoteNumber, q.company, q.title, q.contactName);
     });
 
     return `
+      ${renderQuotesSubTabs()}
       <div class="toolbar">
         <div class="chip-group">
           ${[['all', '전체'], ['draft', '작성 중'], ['sent', '발송 완료'], ['approved', '승인됨'], ['rejected', '보류/거절']].map(([k, label]) => `
@@ -4178,6 +4414,13 @@
     root.querySelectorAll('[data-lead-filter]').forEach((el) => {
       el.onclick = () => { state.leadStageFilter = el.dataset.leadFilter; render(); };
     });
+    root.querySelectorAll('[data-quote-subtab]').forEach((el) => {
+      el.onclick = () => {
+        state.quoteSubTab = el.dataset.quoteSubtab;
+        syncTabSearchBar();
+        render();
+      };
+    });
     root.querySelectorAll('[data-quote-filter]').forEach((el) => {
       el.onclick = () => { state.quoteStatusFilter = el.dataset.quoteFilter; render(); };
     });
@@ -4207,6 +4450,21 @@
         if (act === 'new-meeting') openMeetingModal();
         if (act === 'view-meetings') openLeadMeetingsModal(id);
         if (act === 'quote-from-lead') openQuoteModal(null, (state.db.leads || []).find((x) => x.id === id));
+        if (act === 'clear-card-draft') { state.cardDraft = null; render(); }
+        if (act === 'edit-card') openCardEditModal((state.db.business_cards || []).find((x) => x.id === id));
+        if (act === 'delete-card') {
+          if (confirm('이 명함 정보를 삭제하시겠습니까?')) { await deleteEntity('business_cards', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'quote-from-card') {
+          const c = (state.db.business_cards || []).find((x) => x.id === id);
+          if (c) openQuoteModal(null, {
+            id: '',
+            company: c.company || '',
+            contactName: [c.name, c.title].filter(Boolean).join(' '),
+            phone: c.mobile || c.phone || '',
+            email: c.email || ''
+          });
+        }
         if (act === 'new-quote') openQuoteModal();
         if (act === 'edit-quote') openQuoteModal((state.db.quotes || []).find((x) => x.id === id));
         if (act === 'preview-quote') openQuotePreviewModal(id);
@@ -4684,6 +4942,59 @@
         toast('미팅 일정을 저장하고 입력창을 초기화했습니다!', 'success');
         if (saveMode === 'gcal') {
           window.open(mtg.calendarUrl, '_blank', 'noopener');
+        }
+      };
+    }
+
+    // Business card OCR inputs & save form (text-only storage!)
+    const cc1 = document.getElementById('cardCameraInput');
+    const cc2 = document.getElementById('cardFileInput');
+    if (cc1) cc1.onchange = (e) => handleCardImageFile(e.target.files[0]);
+    if (cc2) cc2.onchange = (e) => handleCardImageFile(e.target.files[0]);
+    const cardDz = document.getElementById('cardDropzone');
+    if (cardDz) {
+      cardDz.ondragover = (e) => { e.preventDefault(); cardDz.classList.add('dragover'); };
+      cardDz.ondragleave = () => cardDz.classList.remove('dragover');
+      cardDz.ondrop = (e) => {
+        e.preventDefault();
+        cardDz.classList.remove('dragover');
+        if (e.dataTransfer.files[0]) handleCardImageFile(e.dataTransfer.files[0]);
+      };
+    }
+    const cardForm = document.getElementById('cardSaveForm');
+    if (cardForm) {
+      let cardSaveMode = 'save';
+      cardForm.querySelectorAll('[data-card-save-mode]').forEach((b) => {
+        b.onclick = () => { cardSaveMode = b.dataset.cardSaveMode; };
+      });
+      cardForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(cardForm);
+        const card = {
+          id: uid('card'),
+          company: fd.get('company').trim(),
+          name: fd.get('name').trim(),
+          title: fd.get('title').trim(),
+          mobile: fd.get('mobile').trim(),
+          phone: fd.get('phone').trim(),
+          fax: fd.get('fax').trim(),
+          email: fd.get('email').trim(),
+          website: fd.get('website').trim(),
+          address: fd.get('address').trim(),
+          notes: fd.get('notes').trim()
+        };
+        // Discard transient image preview completely — text only!
+        state.cardDraft = null;
+        await saveEntity('business_cards', card);
+        toast('명함 텍스트 정보를 저장했습니다! (이미지 미저장)', 'success');
+        if (cardSaveMode === 'quote') {
+          openQuoteModal(null, {
+            id: '',
+            company: card.company,
+            contactName: [card.name, card.title].filter(Boolean).join(' '),
+            phone: card.mobile || card.phone || '',
+            email: card.email || ''
+          });
         }
       };
     }
