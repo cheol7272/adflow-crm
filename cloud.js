@@ -113,6 +113,7 @@
       notes: x.notes || '',
       raw_text: x.rawText || '',
       calendar_url: x.calendarUrl || '',
+      gcal_event_id: x.gcalEventId || '',
       next_step: x.nextStep || '',
       next_action_date: x.nextActionDate || '',
       updated_at: new Date().toISOString()
@@ -231,7 +232,7 @@
       contactName: r.contact_name || '', phone: r.phone || '', date: r.meeting_date,
       type: r.meeting_type, attendees: r.attendees, outcome: r.outcome,
       summary: r.summary, notes: r.notes || '', rawText: r.raw_text || '',
-      calendarUrl: r.calendar_url || '', nextStep: r.next_step,
+      calendarUrl: r.calendar_url || '', gcalEventId: r.gcal_event_id || '', nextStep: r.next_step,
       nextActionDate: r.next_action_date, updatedAt: r.updated_at
     }),
     quotes: (r) => ({
