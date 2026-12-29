@@ -1,4 +1,4 @@
-/* AdFlow CRM/ERP — Advertising Agency Single Page Application */
+/* 루미노미디어 CRM/ERP — Advertising Agency Single Page Application */
 (function () {
   'use strict';
 
@@ -451,7 +451,7 @@
     const urgent = computeAlerts().filter((a) => a.severity === 'urgent' || a.type === 'campaign');
     if (urgent.length > 0) {
       sessionStorage.setItem(notifiedKey, '1');
-      new Notification(`AdFlow 알림 (${urgent.length}건)`, {
+      new Notification(`루미노미디어 알림 (${urgent.length}건)`, {
         body: urgent[0].title,
         icon: './icon-192.png'
       });
@@ -2109,7 +2109,7 @@
     }
     const fire = () => {
       const cnt = computeAlerts().length;
-      new Notification('AdFlow 알림 테스트', {
+      new Notification('루미노미디어 알림 테스트', {
         body: cnt > 0 ? `현재 확인이 필요한 알림이 ${cnt}건 있습니다.` : '광고 집행 종료 D-N 알림이 정상 연결되었습니다!',
         icon: './icon-192.png'
       });
