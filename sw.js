@@ -1,14 +1,14 @@
-const CACHE_NAME = 'luminos-shell-v25';
+const CACHE_NAME = 'luminos-shell-v26';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
-  './cloud.js',
-  './gcal.js',
-  './gdrive.js',
-  './gmail.js',
-  './ocr.js',
+  './styles.css?v=26',
+  './app.js?v=26',
+  './cloud.js?v=26',
+  './gcal.js?v=26',
+  './gdrive.js?v=26',
+  './gmail.js?v=26',
+  './ocr.js?v=26',
   './manifest.webmanifest',
   './luminos-logo.png',
   './luminos-mark.png'
@@ -36,7 +36,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.status === 200 && url.origin === self.location.origin) {
           const copy = res.clone();
