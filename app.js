@@ -1327,6 +1327,15 @@
     return blocks;
   }
 
+  function focusMeetingPasteBottom() {
+    const ta = document.getElementById('meetingPasteInput');
+    if (!ta) return;
+    const len = ta.value.length;
+    try { ta.focus({ preventScroll: true }); } catch { ta.focus(); }
+    try { ta.setSelectionRange(len, len); } catch { /* ignore */ }
+    ta.scrollTop = ta.scrollHeight;
+  }
+
   function applyParsedMeetingInput(rawText) {
     const items = parseMultipleMeetingTexts(rawText);
     if (items.length === 0) {
@@ -1337,12 +1346,14 @@
       state.meetingMultiDraft = null;
       state.meetingDraft = items[0];
       render();
+      focusMeetingPasteBottom();
       toast('1건의 미팅 텍스트를 자동 분석했습니다!', 'success');
       return true;
     }
     state.meetingDraft = { rawText };
     state.meetingMultiDraft = items;
     render();
+    focusMeetingPasteBottom();
     toast(`총 ${items.length}건의 미팅을 자동 분류했습니다! 확인 후 일괄 저장하세요.`, 'success');
     return true;
   }
@@ -4289,7 +4300,7 @@
           const ta = document.getElementById('meetingPasteInput');
           if (ta) {
             ta.value = ta.value.trim() ? `${ta.value.trimEnd()}\n\n${sample}` : sample;
-            ta.focus();
+            focusMeetingPasteBottom();
           }
           toast('빈 미팅 양식을 입력창에 추가했습니다.', 'success');
         }
