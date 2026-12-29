@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adflow-shell-v8';
+const CACHE_NAME = 'luminos-shell-v9';
 const SHELL_ASSETS = [
   './',
   './index.html',
