@@ -48,6 +48,8 @@
     meetingDate: '',
     showMeetingCalendar: true,
     meetingDraft: null,
+    meetingMultiDraft: null,
+    meetingMultiSyncLead: true,
     cloudMode: false,
     cloudUser: null,
     serverInfo: null,
@@ -1270,6 +1272,154 @@
     `;
   }
 
+  function parseMultipleMeetingTexts(raw) {
+    const text = String(raw || '').replace(/\r/g, '\n');
+    const lines = text.split('\n');
+    const blocks = [];
+    let current = [];
+    let hasCompany = false;
+    let hasBranch = false;
+
+    const flush = () => {
+      const joined = current.join('\n').trim();
+      if (joined && /지점명|지점|장소|위치|업체명|상호명|광고주|회사명|담당자|연락처|방문시간|방문일시|미팅시간|참고사항/.test(joined)) {
+        const parsed = parseMeetingText(joined);
+        if (parsed.company || parsed.branch || parsed.phone) {
+          parsed.outcome = '예정';
+          parsed.selected = true;
+          blocks.push(parsed);
+        }
+      }
+      current = [];
+      hasCompany = false;
+      hasBranch = false;
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      // Hard divider line (---, ===, ***, ───, ━━━, ___) or blank line after a block that already has a company
+      if (/^[-=*─━_]{3,}$/.test(trimmed)) {
+        flush();
+        continue;
+      }
+      if (!trimmed) {
+        if (current.length > 0 && (hasCompany || hasBranch)) {
+          flush();
+        }
+        continue;
+      }
+      // Numbering header like "1.", "2)", "[2]"
+      if (/^(?:\[\d+\]|\d+[.)]|[①②③④⑤⑥⑦⑧⑨⑩])\s*$/.test(trimmed)) {
+        flush();
+        continue;
+      }
+      const startsNewBranch = /^(?:지점명|지점|장소|위치)\s*[:：]/.test(trimmed);
+      const startsNewCompany = /^(?:업체명|상호명|광고주|회사명)\s*[:：]/.test(trimmed);
+      if ((startsNewBranch && (hasBranch || hasCompany)) || (startsNewCompany && hasCompany)) {
+        flush();
+      }
+      if (startsNewBranch) hasBranch = true;
+      if (startsNewCompany) hasCompany = true;
+      // Strip leading list marker like "1. 업체명:" -> "업체명:"
+      current.push(rawLine.replace(/^\s*(?:\[\d+\]|\d+[.)]|[①②③④⑤⑥⑦⑧⑨⑩])\s*/, ''));
+    }
+    flush();
+    return blocks;
+  }
+
+  function applyParsedMeetingInput(rawText) {
+    const items = parseMultipleMeetingTexts(rawText);
+    if (items.length === 0) {
+      toast('인식된 미팅 항목이 없습니다. 지점명/업체명/방문시간 형식을 확인해 주세요.', 'warn');
+      return false;
+    }
+    if (items.length === 1) {
+      state.meetingMultiDraft = null;
+      state.meetingDraft = items[0];
+      render();
+      toast('1건의 미팅 텍스트를 자동 분석했습니다!', 'success');
+      return true;
+    }
+    state.meetingDraft = { rawText };
+    state.meetingMultiDraft = items;
+    render();
+    toast(`총 ${items.length}건의 미팅을 자동 분류했습니다! 확인 후 일괄 저장하세요.`, 'success');
+    return true;
+  }
+
+  function renderMeetingMultiPreview() {
+    const items = state.meetingMultiDraft;
+    if (!Array.isArray(items) || items.length === 0) return '';
+    const selectedCount = items.filter((it) => it.selected !== false).length;
+    return `
+      <div style="margin-top:14px;border:1.5px solid #b9c5fc;background:#f7f9ff;border-radius:12px;padding:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <strong style="font-size:14px;color:var(--primary);">✨ 총 ${items.length}건의 미팅이 자동 분류되었습니다 (선택: ${selectedCount}건)</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">각 항목을 수정하거나 제외할 수 있으며, 아래 버튼으로 한 번에 저장됩니다.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:650;cursor:pointer;">
+              <input type="checkbox" id="multiSyncLeadCb" ${state.meetingMultiSyncLead ? 'checked' : ''} /> 예비 광고주 자동 등록
+            </label>
+            <button type="button" class="btn btn-sm" data-action="clear-meeting-draft">취소</button>
+            <button type="button" class="btn btn-sm btn-primary" data-action="save-multi-meetings" ${selectedCount === 0 ? 'disabled' : ''}>💾 선택된 ${selectedCount}건 모두 저장</button>
+          </div>
+        </div>
+        <div class="stack" style="gap:8px;">
+          ${items.map((it, idx) => `
+            <div data-multi-idx="${idx}" style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;${it.selected === false ? 'opacity:0.55;' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                <label style="display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;cursor:pointer;">
+                  <input type="checkbox" data-mf="selected" ${it.selected !== false ? 'checked' : ''} />
+                  <span class="badge badge-primary">#${idx + 1}</span>
+                  <span>${esc(it.company || it.branch || '미팅 항목')}</span>
+                </label>
+                <button type="button" class="btn btn-sm btn-danger" data-del-multi="${idx}">제외</button>
+              </div>
+              <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;">
+                <div class="form-group">
+                  <label>지점명</label>
+                  <input class="input" data-mf="branch" value="${esc(it.branch || '')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>업체명</label>
+                  <input class="input" data-mf="company" value="${esc(it.company || '')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>담당자</label>
+                  <input class="input" data-mf="contactName" value="${esc(it.contactName || '')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>연락처</label>
+                  <input class="input" data-mf="phone" value="${esc(it.phone || '')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>방문 날짜</label>
+                  <input type="date" class="input" data-mf="visitDate" value="${esc(it.visitDate || todayStr())}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>방문 시간</label>
+                  <input type="time" class="input" data-mf="visitTime" value="${esc(it.visitTime || '11:00')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+                <div class="form-group">
+                  <label>진행 상태</label>
+                  <select class="select" data-mf="outcome" style="padding:6px 8px;font-size:12.5px;">
+                    ${['예정', '긍정', '견적요청', '추가제안', '보류', '실주'].map((o) => `<option ${(it.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>참고사항</label>
+                  <input class="input" data-mf="notes" value="${esc(it.notes || '')}" style="padding:6px 8px;font-size:12.5px;" />
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   function renderMeetings() {
     const db = state.db;
     if (!state.meetingMonth) state.meetingMonth = todayStr().slice(0, 7);
@@ -1310,9 +1460,9 @@
 
         <div class="ocr-layout">
           <div class="stack" style="gap:10px;">
-            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="미팅 텍스트를 여기에 붙여넣으세요.">${esc(d.rawText || '')}</textarea>
+            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="미팅 텍스트를 여기에 붙여넣으세요. (여러 건을 빈 줄·구분선 또는 반복 양식으로 한 번에 붙여넣어도 자동 분류됩니다)">${esc(d.rawText || '')}</textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석하여 우측에 채우기</button>
+              <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석 (다중 건 지원)</button>
               <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
             </div>
           </div>
@@ -1369,6 +1519,7 @@
             </div>
           </form>
         </div>
+        ${renderMeetingMultiPreview()}
       </div>
 
       <div class="toolbar">
@@ -1676,6 +1827,7 @@
             </div>
           </form>
         </div>
+        ${renderMeetingMultiPreview()}
       </div>
 
       <div class="card">
@@ -4141,12 +4293,86 @@
         if (act === 'parse-meeting-text') {
           const raw = document.getElementById('meetingPasteInput')?.value || '';
           if (!raw.trim()) { toast('분석할 미팅 텍스트를 붙여넣어 주세요.', 'warn'); return; }
-          state.meetingDraft = parseMeetingText(raw);
-          state.meetingDraft.outcome = '예정';
-          render();
-          toast('텍스트 자동 분석 완료! 우측 항목을 확인 후 저장하세요.', 'success');
+          applyParsedMeetingInput(raw);
         }
-        if (act === 'clear-meeting-draft') { state.meetingDraft = null; render(); }
+        if (act === 'clear-meeting-draft') {
+          state.meetingDraft = null;
+          state.meetingMultiDraft = null;
+          render();
+        }
+        if (act === 'save-multi-meetings') {
+          const selected = (state.meetingMultiDraft || []).filter((it) => it.selected !== false);
+          if (selected.length === 0) { toast('저장할 미팅을 선택해 주세요.', 'warn'); return; }
+          const syncLead = Boolean(state.meetingMultiSyncLead);
+          const firstDate = selected[0]?.visitDate || todayStr();
+
+          // Clear draft before saves trigger render()
+          state.meetingDraft = null;
+          state.meetingMultiDraft = null;
+          state.meetingMonth = firstDate.slice(0, 7);
+          state.meetingDate = firstDate;
+
+          let savedCount = 0;
+          for (const it of selected) {
+            const company = (it.company || it.branch || '미지정 업체').trim();
+            const branch = (it.branch || '').trim();
+            const contactName = (it.contactName || '').trim();
+            const phone = (it.phone || '').trim();
+            const visitDate = it.visitDate || todayStr();
+            const visitTime = it.visitTime || '11:00';
+            const notes = (it.notes || '').trim();
+            const outcome = it.outcome || '예정';
+
+            let leadId = '';
+            if (syncLead && company) {
+              const existing = (state.db.leads || []).find((l) => l.company === company);
+              if (existing) {
+                leadId = existing.id;
+              } else {
+                leadId = uid('lead');
+                await saveEntity('leads', {
+                  id: leadId,
+                  company,
+                  industry: '',
+                  businessNumber: '',
+                  contactName,
+                  phone,
+                  email: '',
+                  stage: 'meeting',
+                  source: branch ? `지점: ${branch}` : '미팅 일괄등록',
+                  expectedBudget: 0,
+                  channels: [],
+                  owner: state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : '',
+                  nextActionDate: visitDate,
+                  notes: notes ? `[${branch || '미팅'}] ${notes}` : '',
+                  createdAt: new Date().toISOString()
+                });
+              }
+            }
+
+            const mtg = {
+              id: uid('mtg'),
+              leadId,
+              company,
+              branch,
+              contactName,
+              phone,
+              date: `${visitDate} ${visitTime}`,
+              type: '방문',
+              attendees: [contactName, state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : ''].filter(Boolean).join(', '),
+              outcome,
+              summary: notes || `방문 미팅 (${branch || company})`,
+              notes,
+              rawText: it.rawText || '',
+              nextStep: outcome === '예정' ? `${branch ? branch + ' ' : ''}${company} 방문 미팅` : '',
+              nextActionDate: visitDate
+            };
+            mtg.calendarUrl = buildGoogleCalendarUrl(mtg);
+            await saveEntity('meetings', mtg);
+            savedCount++;
+          }
+          toast(`미팅 ${savedCount}건을 모두 저장하고 입력창을 초기화했습니다!`, 'success');
+        }
         if (act === 'mtg-prev-month') {
           state.meetingMonth = shiftYearMonth(state.meetingMonth || todayStr().slice(0, 7), -1);
           state.meetingDate = '';
@@ -4200,17 +4426,50 @@
       };
     }
 
-    // Auto-parse when user pastes formatted text directly into meetingPasteInput
+    // Multi-meeting inline preview edit bindings
+    const multiSyncCb = document.getElementById('multiSyncLeadCb');
+    if (multiSyncCb) {
+      multiSyncCb.onchange = (e) => { state.meetingMultiSyncLead = e.target.checked; };
+    }
+    root.querySelectorAll('[data-multi-idx]').forEach((card) => {
+      const idx = Number(card.dataset.multiIdx);
+      card.querySelectorAll('[data-mf]').forEach((el) => {
+        const key = el.dataset.mf;
+        if (el.type === 'checkbox') {
+          el.onchange = () => {
+            if (state.meetingMultiDraft?.[idx]) {
+              state.meetingMultiDraft[idx][key] = el.checked;
+              render();
+            }
+          };
+        } else {
+          el.oninput = () => {
+            if (state.meetingMultiDraft?.[idx]) {
+              state.meetingMultiDraft[idx][key] = el.value;
+            }
+          };
+        }
+      });
+    });
+    root.querySelectorAll('[data-del-multi]').forEach((btn) => {
+      btn.onclick = () => {
+        const idx = Number(btn.dataset.delMulti);
+        if (Array.isArray(state.meetingMultiDraft)) {
+          state.meetingMultiDraft.splice(idx, 1);
+          if (state.meetingMultiDraft.length === 0) state.meetingMultiDraft = null;
+          render();
+        }
+      };
+    });
+
+    // Auto-parse when user pastes formatted text directly into meetingPasteInput (single or multiple!)
     const pasteEl = document.getElementById('meetingPasteInput');
     if (pasteEl) {
       pasteEl.addEventListener('paste', () => {
         setTimeout(() => {
           const raw = pasteEl.value;
-          if (/지점명|업체명|방문시간|담당자/.test(raw)) {
-            state.meetingDraft = parseMeetingText(raw);
-            state.meetingDraft.outcome = '예정';
-            render();
-            toast('붙여넣은 미팅 텍스트를 자동 분석했습니다!', 'success');
+          if (/지점명|업체명|방문시간|담당자|상호명|연락처/.test(raw)) {
+            applyParsedMeetingInput(raw);
           }
         }, 60);
       });
