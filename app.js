@@ -196,12 +196,111 @@
     }
   }
 
+  async function waitForCloudSdk(timeoutMs = 3500) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (window.AdFlowCloud && window.AdFlowCloud.isAvailable()) return true;
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    return Boolean(window.AdFlowCloud && window.AdFlowCloud.isAvailable());
+  }
+
+  function renderLoginScreen(initError = '') {
+    closeModal();
+    document.body.classList.add('auth-locked');
+    const container = document.getElementById('viewContainer');
+    let mode = 'login';
+    const sdkReady = Boolean(window.AdFlowCloud && window.AdFlowCloud.isAvailable());
+
+    const draw = () => {
+      container.innerHTML = `
+        <div class="login-card">
+          <img src="./luminos-logo.png" alt="LUMINOS Media" class="login-logo" />
+          <div class="login-sub">광고대행 CRM · ERP 클라우드 로그인</div>
+
+          <div class="seg-toggle" style="align-self:center;width:100%;display:grid;grid-template-columns:1fr 1fr;">
+            <button type="button" class="seg-btn ${mode === 'login' ? 'active' : ''}" data-fs-mode="login">로그인</button>
+            <button type="button" class="seg-btn ${mode === 'signup' ? 'active' : ''}" data-fs-mode="signup">회원가입</button>
+          </div>
+
+          ${!sdkReady ? `
+            <div style="background:var(--amber-soft);border:1px solid #f4d392;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#7a4600;">
+              클라우드 연결 모듈을 불러오지 못했습니다. 네트워크 상태를 확인한 뒤 아래 버튼을 눌러 주세요.
+            </div>
+            <button type="button" class="btn btn-primary btn-block" id="btnRetryCloud">🔄 다시 연결하기</button>
+          ` : `
+            <form id="fsAuthForm" class="stack" style="gap:12px;">
+              <div class="form-group">
+                <label>이메일</label>
+                <input type="email" class="input" name="email" autocomplete="email" inputmode="email" required placeholder="name@example.com" />
+              </div>
+              <div class="form-group">
+                <label>비밀번호 (6자 이상)</label>
+                <input type="password" class="input" name="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="6" placeholder="••••••••" />
+              </div>
+              <div id="fsAuthMsg" style="font-size:12.5px;color:var(--rose);min-height:16px;">${esc(initError)}</div>
+              <button type="submit" class="btn btn-primary btn-block" style="height:44px;font-size:14.5px;">
+                ${mode === 'login' ? '로그인' : '새 계정 만들기'}
+              </button>
+            </form>
+          `}
+        </div>
+      `;
+
+      container.querySelectorAll('[data-fs-mode]').forEach((b) => {
+        b.onclick = () => { mode = b.dataset.fsMode; initError = ''; draw(); };
+      });
+      const retryBtn = container.querySelector('#btnRetryCloud');
+      if (retryBtn) retryBtn.onclick = () => window.location.reload();
+
+      const form = container.querySelector('#fsAuthForm');
+      const msg = container.querySelector('#fsAuthMsg');
+      if (form) {
+        form.onsubmit = async (e) => {
+          e.preventDefault();
+          const btn = form.querySelector('button[type="submit"]');
+          btn.disabled = true;
+          msg.style.color = 'var(--text-muted)';
+          msg.textContent = mode === 'login' ? '로그인 중…' : '계정 생성 중…';
+          const fd = new FormData(form);
+          try {
+            if (mode === 'login') {
+              await window.AdFlowCloud.signIn(fd.get('email').trim(), fd.get('password'));
+              document.body.classList.remove('auth-locked');
+              toast('로그인 완료!', 'success');
+              await loadAll(true);
+            } else {
+              const res = await window.AdFlowCloud.signUp(fd.get('email').trim(), fd.get('password'));
+              if (res.session) {
+                document.body.classList.remove('auth-locked');
+                toast('회원가입 및 로그인 완료!', 'success');
+                await loadAll(true);
+              } else {
+                msg.style.color = 'var(--emerald)';
+                msg.textContent = '인증 메일을 보냈습니다! 이메일의 확인 링크를 누른 뒤 로그인하세요.';
+                btn.disabled = false;
+              }
+            }
+          } catch (err) {
+            msg.style.color = 'var(--rose)';
+            msg.textContent = err.message || '인증 실패';
+            btn.disabled = false;
+          }
+        };
+      }
+    };
+    draw();
+  }
+
   async function loadAll(silent = false) {
     try {
+      const sdkOk = await waitForCloudSdk(isLocalOrigin() ? 800 : 3500);
+
       // Check Supabase session first
-      if (window.AdFlowCloud && window.AdFlowCloud.isAvailable()) {
+      if (sdkOk && window.AdFlowCloud && window.AdFlowCloud.isAvailable()) {
         const user = await window.AdFlowCloud.getSessionUser();
         if (user) {
+          document.body.classList.remove('auth-locked');
           state.cloudMode = true;
           state.cloudUser = user;
           state.db = await window.AdFlowCloud.loadAll();
@@ -211,6 +310,7 @@
           }
           setSyncStatus(true);
           updateCloudButton();
+          syncTabSearchBar();
           updateBadges();
           render();
           if (!silent) checkAutoBrowserNotification();
@@ -223,24 +323,30 @@
       updateCloudButton();
 
       if (!isLocalOrigin()) {
-        // Deployed online: require Supabase login
+        // Deployed online / Android APK: always show full-page non-dismissible login screen
         state.db = { settings: {}, leads: [], meetings: [], quotes: [], contracts: [], campaigns: [], payments: [], dismissedAlerts: [] };
         setSyncStatus(false);
-        openAuthModal();
+        renderLoginScreen();
         return;
       }
 
+      document.body.classList.remove('auth-locked');
       const [db, info] = await Promise.all([api('/api/state'), api('/api/info')]);
       state.db = db;
       state.version = Number(db.version || 0);
       state.serverInfo = info;
       setSyncStatus(true);
+      syncTabSearchBar();
       updateBadges();
       render();
       if (!silent) checkAutoBrowserNotification();
     } catch (err) {
       setSyncStatus(false);
-      if (!silent) toast('연결 실패: ' + err.message, 'error');
+      if (!isLocalOrigin()) {
+        renderLoginScreen('연결 오류: ' + (err.message || '네트워크를 확인해 주세요.'));
+      } else if (!silent) {
+        toast('연결 실패: ' + err.message, 'error');
+      }
     }
   }
 
