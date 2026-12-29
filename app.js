@@ -2816,8 +2816,9 @@
 
     return `
       <div class="quote-doc">
-        <div class="offer-title-wrap">
+        <div class="offer-title-wrap" style="display:flex;align-items:center;justify-content:center;">
           <div class="offer-title">견 적 서 / OFFER</div>
+          <img src="./luminos-logo.png" alt="LUMINOS Media" style="position:absolute;right:0;top:50%;transform:translateY(-50%);height:34px;object-fit:contain;" />
         </div>
 
         <div class="offer-grid-top">
