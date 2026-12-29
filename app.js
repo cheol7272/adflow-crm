@@ -2737,14 +2737,17 @@
 
         <div class="card stack">
           <div>
-            <h3 class="card-title">📅 Google Calendar · 📂 Google Drive 통합 연동</h3>
+            <h3 class="card-title">📅 Calendar · 📂 Drive · 📧 Gmail 통합 연동</h3>
             <div class="card-sub">
               캘린더: ${window.LuminosGCal?.isConnected()
-                ? '<strong style="color:var(--emerald)">연결됨 (알림 꺼짐 자동 등록·삭제)</strong>'
+                ? '<strong style="color:var(--emerald)">연결됨</strong>'
                 : '<strong style="color:var(--amber)">미연결</strong>'}
               · 드라이브: ${window.LuminosGDrive?.isConnected()
-                ? '<strong style="color:var(--emerald)">연결됨 (이미지·영상 전용 저장)</strong>'
-                : '<strong style="color:var(--amber)">재연결 필요 (Google Drive API 사용 설정)</strong>'}
+                ? '<strong style="color:var(--emerald)">연결됨</strong>'
+                : '<strong style="color:var(--amber)">재연결 필요</strong>'}
+              · Gmail 발송: ${window.LuminosGmail?.isConnected()
+                ? '<strong style="color:var(--emerald)">연결됨</strong>'
+                : '<strong style="color:var(--amber)">재연결 필요</strong>'}
             </div>
           </div>
           <div class="form-group">
@@ -2754,15 +2757,15 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="save-gcal-client-id">ID 저장</button>
             ${window.LuminosGCal?.isConnected()
-              ? `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">${window.LuminosGDrive?.isConnected() ? '다시 연결' : '드라이브 권한 추가 연결'}</button>
+              ? `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">${(window.LuminosGDrive?.isConnected() && window.LuminosGmail?.isConnected()) ? '다시 연결' : '드라이브·Gmail 권한 추가 연결'}</button>
                  <button class="btn btn-danger btn-sm" data-action="gcal-disconnect">연결 해제</button>`
-              : `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">구글 캘린더·드라이브 연결</button>`}
+              : `<button class="btn btn-primary btn-sm" data-action="gcal-connect-quick">구글 캘린더·드라이브·Gmail 연결</button>`}
           </div>
           <div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;">
             <strong>최초 1회 설정 (무료):</strong><br/>
-            1. Google Cloud Console → <strong>Google Calendar API</strong> 및 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener"><strong>Google Drive API</strong></a> 사용 설정<br/>
-            2. 위 버튼으로 연결하면 미팅(캘린더)과 이미지·영상(드라이브 전용 저장)이 한 번에 연동됩니다.<br/>
-            3. 웹/Supabase DB에는 텍스트와 드라이브 링크만 저장되어 디스크 용량을 최소화합니다.
+            1. Google Cloud Console → <strong>Google Calendar API</strong>, <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener"><strong>Google Drive API</strong></a>, <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener"><strong>Gmail API</strong></a> 사용 설정<br/>
+            2. 위 버튼으로 연결하면 미팅(캘린더)·이미지/영상(드라이브)·견적서 발송(Gmail)이 한 번에 연동됩니다.<br/>
+            3. 발신인 주소가 <strong>ktemplar@kakao.com</strong>으로 표시되게 하려면 Gmail <strong>설정 → 계정 및 가져오기 → 다른 주소에서 메일 보내기</strong>에 해당 주소를 1회 추가해 주세요. (회신 주소 Reply-To는 즉시 <strong>ktemplar@kakao.com</strong>으로 자동 적용됩니다.)
           </div>
         </div>
 
@@ -3811,7 +3814,7 @@
           <div class="offer-notes-title">비고사항</div>
           <div>${esc(q.notes || '')}</div>
         </div>
-        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(s.email || 'rtg4498@hanmail.net')} | ${esc(agencyName)}</div>
+        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(agencyName)} ${esc(s.email || 'ktemplar@kakao.com')}</div>
         ${renderApartmentListHtml(q.apartmentListText)}
       </div>
     `;
@@ -3843,7 +3846,7 @@
       '',
       `${agencyName} | 사업자번호 ${s.businessNumber || '688-25-02102'}`,
       `주소: ${s.address || '서울시 도봉구 도봉로 152가길 54, 3층'}`,
-      `연락처: ${s.phone || '1566-5872 / 010-3170-0072'} | 이메일: ${s.email || 'rtg4498@hanmail.net'}`
+      `연락처: ${s.phone || '1566-5872 / 010-3170-0072'} | 이메일: ${s.email || 'ktemplar@kakao.com'}`
     ].filter((v) => v !== undefined && v !== null).join('\n');
   }
 
@@ -3858,7 +3861,8 @@
         <button class="btn btn-sm" id="btnQtPrint">🖨️ 인쇄 / PDF 저장</button>
         <button class="btn btn-sm" id="btnQtCopyMail">📋 메일 본문 복사</button>
         <button class="btn btn-sm" id="btnQtShare">📱 카톡·문자 공유</button>
-        <button class="btn btn-sm btn-primary" id="btnQtMail">✉️ 이메일 발송</button>
+        <button class="btn btn-sm" id="btnQtMail">✉️ 메일 앱 열기</button>
+        <button class="btn btn-sm btn-primary" id="btnQtGmail">📨 Gmail 바로 발송</button>
         <button class="btn btn-sm btn-emerald" id="btnQtApprove">계약 전환</button>
       `,
       onMount: (box) => {
@@ -3867,7 +3871,7 @@
           window.print();
         };
         box.querySelector('#btnQtCopyMail').onclick = () => {
-          copyText(buildQuoteShareText(q), '메일 본문을 복사했습니다! 한메일/지메일에 붙여넣고 PDF 첨부해 발송하세요.');
+          copyText(buildQuoteShareText(q), '메일 본문을 복사했습니다! Gmail/카카오메일에 붙여넣고 PDF 첨부해 발송하세요.');
         };
         box.querySelector('#btnQtShare').onclick = async () => {
           const text = buildQuoteShareText(q);
@@ -3887,6 +3891,60 @@
           const to = encodeURIComponent(q.contactEmail || '');
           await markQuoteSent(q);
           window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+        };
+        box.querySelector('#btnQtGmail').onclick = async () => {
+          const s = state.db.settings || {};
+          const agencyName = s.agencyName || '루미노미디어';
+          const senderEmail = (s.email || 'ktemplar@kakao.com').trim();
+          let recipient = (q.contactEmail || '').trim();
+          if (!recipient) {
+            const asked = prompt('수신자 이메일 주소를 입력하세요:', '');
+            if (!asked || !asked.trim()) return;
+            recipient = asked.trim();
+            q.contactEmail = recipient;
+            await saveEntity('quotes', { ...q, contactEmail: recipient });
+          }
+          if (!window.LuminosGmail?.isConnected()) {
+            if (!window.LuminosGCal?.getClientId()) {
+              toast('설정 탭에서 Google OAuth 클라이언트 ID를 먼저 연결해 주세요.', 'warn');
+              return;
+            }
+            const ok = confirm('Gmail 발송 권한 연결이 필요합니다.\n지금 구글 계정 권한을 연결할까요? (캘린더·드라이브·Gmail 통합)');
+            if (!ok) return;
+            try {
+              await window.LuminosGCal.connect();
+            } catch (err) {
+              toast('구글 권한 연결 실패: ' + err.message, 'error');
+              return;
+            }
+            if (!window.LuminosGmail?.isConnected()) {
+              toast('Gmail 발송 권한이 포함되지 않았습니다. Gmail API 사용 설정 후 다시 연결해 주세요.', 'warn');
+              return;
+            }
+          }
+          const btn = box.querySelector('#btnQtGmail');
+          const origTxt = btn.textContent;
+          btn.disabled = true;
+          btn.textContent = '발송 중…';
+          try {
+            const subject = `[${agencyName}] ${q.company} ${q.title} 견적서 송부의 건 (${q.quoteNumber})`;
+            const bodyText = buildQuoteShareText(q);
+            await window.LuminosGmail.sendMail({
+              to: recipient,
+              subject,
+              bodyText,
+              fromName: agencyName,
+              fromEmail: senderEmail,
+              replyTo: senderEmail
+            });
+            await markQuoteSent(q);
+            toast(`Gmail 발송 완료! (${recipient} / 발신인: ${agencyName} ${senderEmail})`, 'success');
+          } catch (err) {
+            toast('Gmail 발송 실패: ' + err.message, 'error');
+          } finally {
+            btn.disabled = false;
+            btn.textContent = origTxt;
+          }
         };
         box.querySelector('#btnQtApprove').onclick = async () => {
           closeModal();
@@ -5013,9 +5071,11 @@
           try {
             await window.LuminosGCal.connect();
             const drvOk = window.LuminosGDrive?.isConnected();
-            toast(drvOk
-              ? '구글 캘린더 · 구글 드라이브 통합 연동 완료! 이제 이미지·영상도 드라이브에만 저장됩니다.'
-              : '구글 캘린더 연동 완료! (Google Drive 권한이 미포함됨 — Google Drive API 사용 설정 후 다시 연결해 주세요.)', drvOk ? 'success' : 'warn');
+            const gmOk = window.LuminosGmail?.isConnected();
+            const parts = ['캘린더'];
+            if (drvOk) parts.push('드라이브');
+            if (gmOk) parts.push('Gmail');
+            toast(`${parts.join(' · ')} 통합 연동 완료!` + ((!drvOk || !gmOk) ? ' (미연결 항목은 Google Cloud에서 API 사용 설정 후 다시 연결해 주세요.)' : ''), (drvOk && gmOk) ? 'success' : 'warn');
             render();
           } catch (err) {
             toast('구글 연결 실패: ' + err.message, 'error');
