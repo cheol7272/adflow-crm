@@ -729,7 +729,8 @@
     // Total & monthly ad spend
     const ctrTotal = contracts.reduce((s, c) => s + Number(c.totalAmount || 0), 0);
     const totalBudget = ctrTotal > 0 ? ctrTotal : Number(lead.totalBudget || 0);
-    let monthlyBudget = Number(lead.monthlyBudget || lead.expectedBudget || 0);
+    const ctrMonthlySum = contracts.reduce((s, c) => s + Number(c.monthlyAmount || 0), 0);
+    let monthlyBudget = ctrMonthlySum > 0 ? ctrMonthlySum : Number(lead.monthlyBudget || lead.expectedBudget || 0);
     if (!monthlyBudget && totalBudget > 0) {
       if (startDate && endDate) {
         const days = Math.max(1, Math.round((new Date(endDate + 'T00:00:00') - new Date(startDate + 'T00:00:00')) / 86400000));
@@ -1316,9 +1317,21 @@
                 <label>광고 종료일 (알림 기준)</label>
                 <input type="date" class="input" name="endDate" value="${esc(draft?.fields?.endDate || addDays(todayStr(), 30))}" />
               </div>
+              <div class="form-group full">
+                <label>계약기간</label>
+                <input class="input" name="contractPeriod" id="ctrPeriod" list="ctrPeriodPresets" value="${esc(draft?.fields?.contractPeriod || '1개월')}" placeholder="예: 1개월, 3개월, 6개월, 12개월, 14일" />
+                <datalist id="ctrPeriodPresets">
+                  <option value="14일"></option>
+                  <option value="1개월"></option>
+                  <option value="2개월"></option>
+                  <option value="3개월"></option>
+                  <option value="6개월"></option>
+                  <option value="12개월"></option>
+                </datalist>
+              </div>
               <div class="form-group">
-                <label>공급가액 (원)</label>
-                <input type="number" class="input" name="supplyAmount" id="ctrSupply" value="${esc(draft?.fields?.supplyAmount ?? 0)}" />
+                <label>월광고비 (VAT포함)</label>
+                <input type="number" class="input" name="monthlyAmount" id="ctrMonthly" value="${esc(draft?.fields?.monthlyAmount ?? draft?.fields?.totalAmount ?? 0)}" />
               </div>
               <div class="form-group">
                 <label>총 계약금액 (VAT포함)</label>
@@ -1432,7 +1445,8 @@
                 </div>
                 <div class="entity-meta">
                   <div>계약번호: ${esc(c.contractNumber || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
-                  <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}</div>
+                  <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}${c.contractPeriod ? ` (${esc(c.contractPeriod)})` : ''}</div>
+                  ${c.monthlyAmount ? `<div>월광고비 (VAT포함): <strong>${won(c.monthlyAmount)}</strong></div>` : ''}
                   <div>결제조건: ${esc(c.paymentTerms || '-')}</div>
                   ${c.notes ? `<div>기타: ${esc(c.notes)}</div>` : ''}
                 </div>
@@ -3243,13 +3257,17 @@
             <label>광고 종료일</label>
             <input type="date" class="input" name="endDate" value="${esc(c.endDate || '')}" />
           </div>
+          <div class="form-group full">
+            <label>계약기간</label>
+            <input class="input" name="contractPeriod" list="ctrPeriodPresets" value="${esc(c.contractPeriod || '')}" placeholder="예: 1개월, 3개월, 6개월, 12개월, 14일" />
+          </div>
           <div class="form-group">
-            <label>공급가액 (원)</label>
-            <input type="number" class="input" name="supplyAmount" value="${esc(c.supplyAmount || 0)}" />
+            <label>월광고비 (VAT포함)</label>
+            <input type="number" class="input" name="monthlyAmount" id="editCtrMonthly" value="${esc(c.monthlyAmount || c.totalAmount || 0)}" />
           </div>
           <div class="form-group">
             <label>총 계약금액 (VAT포함)</label>
-            <input type="number" class="input" name="totalAmount" value="${esc(c.totalAmount || 0)}" />
+            <input type="number" class="input" name="totalAmount" id="editCtrTotal" value="${esc(c.totalAmount || 0)}" />
           </div>
           <div class="form-group">
             <label>수금 방식</label>
@@ -3299,7 +3317,8 @@
           if (!form.reportValidity()) return;
           const fd = new FormData(form);
           const total = toNum(fd.get('totalAmount'));
-          const supply = toNum(fd.get('supplyAmount')) || Math.round(total / 1.1);
+          const monthlyAmount = toNum(fd.get('monthlyAmount'));
+          const supply = Math.round(total / 1.1);
           const paymentType = fd.get('paymentType');
           await saveEntity('contracts', {
             ...c,
@@ -3310,6 +3329,8 @@
             contactName: fd.get('contactName').trim(),
             startDate: fd.get('startDate'),
             endDate: fd.get('endDate'),
+            contractPeriod: (fd.get('contractPeriod') || '').trim(),
+            monthlyAmount,
             supplyAmount: supply,
             vatAmount: total - supply,
             totalAmount: total,
@@ -3995,15 +4016,27 @@
       };
     }
 
-    // Auto calc total from supply
-    const supInp = document.getElementById('ctrSupply');
+    // Auto calc total from monthlyAmount (VAT included) × contractPeriod(months)
+    const monInp = document.getElementById('ctrMonthly');
+    const perInp = document.getElementById('ctrPeriod');
     const totInp = document.getElementById('ctrTotal');
-    if (supInp && totInp) {
-      supInp.oninput = () => {
-        const s = toNum(supInp.value);
-        if (s > 0) totInp.value = Math.round(s * 1.1);
-      };
-    }
+    const syncCtrTotal = () => {
+      if (!monInp || !totInp) return;
+      const mAmt = toNum(monInp.value);
+      if (mAmt <= 0) return;
+      const pTxt = (perInp?.value || '').trim();
+      const monthMatch = pTxt.match(/(\d+(?:\.\d+)?)\s*개월/);
+      if (monthMatch) {
+        totInp.value = Math.round(mAmt * Number(monthMatch[1]));
+      } else if (/^\d+$/.test(pTxt)) {
+        totInp.value = Math.round(mAmt * Number(pTxt));
+      } else {
+        totInp.value = mAmt;
+      }
+      if (typeof totInp.dispatchEvent === 'function') totInp.dispatchEvent(new Event('input'));
+    };
+    if (monInp && totInp) monInp.oninput = syncCtrTotal;
+    if (perInp && totInp) perInp.oninput = syncCtrTotal;
 
     // Payments month & calendar date selectors
     root.querySelectorAll('[data-cal-date]').forEach((el) => {
@@ -4078,7 +4111,9 @@
         e.preventDefault();
         const fd = new FormData(ctrForm);
         const total = toNum(fd.get('totalAmount'));
-        const supply = toNum(fd.get('supplyAmount')) || Math.round(total / 1.1);
+        const monthlyAmount = toNum(fd.get('monthlyAmount'));
+        const supply = Math.round(total / 1.1);
+        const contractPeriod = (fd.get('contractPeriod') || '').trim();
         const startDate = fd.get('startDate') || todayStr();
         const endDate = fd.get('endDate') || addDays(startDate, 30);
         const channels = fd.get('mediaChannels').split(',').map((s) => s.trim()).filter(Boolean);
@@ -4102,6 +4137,8 @@
           signedDate: state.ocrDraft?.fields?.signedDate || todayStr(),
           startDate,
           endDate,
+          contractPeriod,
+          monthlyAmount,
           supplyAmount: supply,
           vatAmount: total - supply,
           totalAmount: total,
@@ -4160,7 +4197,7 @@
         if (targetLead) {
           const daysSpan = Math.max(1, Math.round((new Date(endDate + 'T00:00:00') - new Date(startDate + 'T00:00:00')) / 86400000));
           const monthsSpan = Math.max(1, Math.round(daysSpan / 30));
-          const calcMonthly = Math.round(total / monthsSpan);
+          const calcMonthly = monthlyAmount > 0 ? monthlyAmount : Math.round(total / monthsSpan);
           const dueDates = (state.db.payments || []).filter((p) => p.contractId === ctrId || p.clientCompany === contract.clientCompany).map((p) => p.dueDate).filter(Boolean).sort();
           const paymentPeriod = dueDates.length ? `${dueDates[0]} ~ ${dueDates[dueDates.length - 1]}` : `${startDate} ~ ${endDate}`;
           await saveEntity('leads', {
