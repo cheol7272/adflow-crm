@@ -1,14 +1,14 @@
-const CACHE_NAME = 'luminos-shell-v30';
+const CACHE_NAME = 'luminos-shell-v31';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=30',
-  './app.js?v=30',
-  './cloud.js?v=30',
-  './gcal.js?v=30',
-  './gdrive.js?v=30',
-  './gmail.js?v=30',
-  './ocr.js?v=30',
+  './styles.css?v=31',
+  './app.js?v=31',
+  './cloud.js?v=31',
+  './gcal.js?v=31',
+  './gdrive.js?v=31',
+  './gmail.js?v=31',
+  './ocr.js?v=31',
   './manifest.webmanifest',
   './luminos-logo.png',
   './luminos-mark.png'
