@@ -1,0 +1,4306 @@
+/* AdFlow CRM/ERP — Advertising Agency Single Page Application */
+(function () {
+  'use strict';
+
+  const STAGE_MAP = {
+    new: { label: '신규 리드', badge: 'badge-sky' },
+    meeting: { label: '미팅 진행', badge: 'badge-purple' },
+    quoted: { label: '견적 발송', badge: 'badge-amber' },
+    review: { label: '계약 검토', badge: 'badge-primary' },
+    contracted: { label: '계약 완료', badge: 'badge-emerald' },
+    lost: { label: '보류/실주', badge: 'badge-neutral' }
+  };
+
+  const QUOTE_STATUS = {
+    draft: { label: '작성 중', badge: 'badge-neutral' },
+    sent: { label: '발송 완료', badge: 'badge-primary' },
+    approved: { label: '승인됨', badge: 'badge-emerald' },
+    rejected: { label: '보류/거절', badge: 'badge-rose' }
+  };
+
+  const VIEW_META = {
+    dashboard: { title: '대시보드', sub: '오늘의 광고 집행·수금·영업 현황' },
+    leads: { title: '광고주', sub: '예비 광고주 파이프라인 및 담당 정보' },
+    meetings: { title: '미팅 · 캘린더', sub: '텍스트 붙여넣기 자동 등록 및 구글 캘린더 연동' },
+    quotes: { title: '견적서', sub: '견적서 작성, 미리보기, PDF 인쇄 및 발송' },
+    contracts: { title: '계약서 · OCR', sub: '계약서 이미지 자동 추출 및 원본 보관' },
+    campaigns: { title: '광고 집행 · 알림', sub: '진행률 모니터링 및 종료 전 D-N 알림' },
+    payments: { title: '수금 스케줄', sub: '회차별 입금 일정, 세금계산서, 연체 관리' },
+    settings: { title: '설정 · 클라우드', sub: 'Supabase 계정, Google Drive 백업, 공급자 정보' }
+  };
+
+  const CHANNELS = ['네이버 검색광고', '네이버 쇼핑검색', '네이버 플레이스', '메타 광고', '인스타그램', '유튜브', '구글 GDN', '당근마켓', '카카오 모먼트', '틱톡'];
+
+  const state = {
+    view: 'dashboard',
+    search: '',
+    tabSearch: { leads: '', meetings: '', quotes: '', contracts: '', payments: '' },
+    leadStageFilter: 'all',
+    quoteStatusFilter: 'all',
+    campaignFilter: 'all',
+    paymentFilter: 'all',
+    paymentMonth: '',
+    paymentDate: '',
+    paymentViewAll: false,
+    showPaymentCalendar: true,
+    meetingOutcomeFilter: 'all',
+    meetingDraft: null,
+    cloudMode: false,
+    cloudUser: null,
+    serverInfo: null,
+    db: null,
+    version: 0,
+    syncOnline: true,
+    // Contract OCR draft workspace
+    ocrDraft: null,
+    activeModalClose: null
+  };
+
+  // ---------- Utilities ----------
+  const esc = (s) => String(s ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const won = (n) => {
+    const num = Math.round(Number(n) || 0);
+    return num.toLocaleString('ko-KR') + '원';
+  };
+
+  const wonShort = (n) => {
+    const num = Math.round(Number(n) || 0);
+    if (Math.abs(num) >= 100000000) return (num / 100000000).toFixed(1).replace(/\.0$/, '') + '억';
+    if (Math.abs(num) >= 10000) return Math.round(num / 10000).toLocaleString('ko-KR') + '만';
+    return num.toLocaleString('ko-KR');
+  };
+
+  const todayStr = () => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const addDays = (isoDate, days) => {
+    const base = isoDate ? new Date(isoDate + 'T00:00:00') : new Date();
+    base.setDate(base.getDate() + Number(days || 0));
+    const y = base.getFullYear();
+    const m = String(base.getMonth() + 1).padStart(2, '0');
+    const day = String(base.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const daysUntil = (isoDate) => {
+    if (!isoDate) return null;
+    const t = new Date(todayStr() + 'T00:00:00').getTime();
+    const d = new Date(isoDate + 'T00:00:00').getTime();
+    return Math.round((d - t) / 86400000);
+  };
+
+  const dDayLabel = (d) => {
+    if (d === null || isNaN(d)) return '-';
+    if (d === 0) return 'D-Day';
+    if (d > 0) return `D-${d}`;
+    return `D+${Math.abs(d)}`;
+  };
+
+  const uid = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+  const toNum = (v) => {
+    const n = Number(String(v ?? '').replace(/[^\d.-]/g, ''));
+    return isNaN(n) ? 0 : n;
+  };
+
+  const toast = (msg, type = 'default') => {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type !== 'default' ? type : '');
+    el.textContent = msg;
+    document.getElementById('toastStack').appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s';
+      setTimeout(() => el.remove(), 260);
+    }, 2800);
+  };
+
+  const TAB_SEARCH_META = {
+    leads: '광고주 상호명, 담당자, 업종, 계약 매체, 결제방식 검색...',
+    meetings: '업체명, 지점명, 담당자, 연락처, 참고사항 검색...',
+    quotes: '견적번호, 업체명, 견적명, 담당자 검색...',
+    contracts: '계약번호, 광고주, 계약명, 사업자번호, 담당자 검색...',
+    payments: '광고주, 계약명, 회차, 수금방식, 메모 검색...'
+  };
+
+  const getActiveSearchQuery = () => {
+    const localQ = (state.tabSearch && state.tabSearch[state.view]) || '';
+    return (localQ || state.search || '').trim().toLowerCase();
+  };
+
+  const matchSearch = (...fields) => {
+    const q = getActiveSearchQuery();
+    if (!q) return true;
+    return fields.some((f) => String(f ?? '').toLowerCase().includes(q));
+  };
+
+  function syncTabSearchBar() {
+    const wrap = document.getElementById('tabSearchWrap');
+    const inp = document.getElementById('tabSearchInput');
+    const clr = document.getElementById('tabSearchClear');
+    if (!wrap || !inp || !clr) return;
+    const ph = TAB_SEARCH_META[state.view];
+    if (!ph) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    inp.placeholder = ph;
+    const val = state.tabSearch[state.view] || '';
+    if (document.activeElement !== inp && inp.value !== val) {
+      inp.value = val;
+    }
+    clr.classList.toggle('hidden', !val);
+  }
+
+  // ---------- API Layer ----------
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `요청 오류 (${res.status})`);
+    return data;
+  }
+
+  const isLocalOrigin = () => {
+    const h = window.location.hostname;
+    return h === 'localhost' || h === '127.0.0.1' || /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h);
+  };
+
+  function updateCloudButton() {
+    const btn = document.getElementById('btnCloudAuth');
+    if (!btn) return;
+    if (state.cloudMode && state.cloudUser) {
+      btn.textContent = `☁️ ${state.cloudUser.email} (연결됨)`;
+      btn.style.borderColor = 'var(--primary)';
+      btn.style.color = 'var(--primary)';
+      btn.style.background = 'var(--primary-soft)';
+    } else {
+      btn.textContent = '☁️ 클라우드 로그인';
+      btn.style.borderColor = '';
+      btn.style.color = '';
+      btn.style.background = '';
+    }
+  }
+
+  async function loadAll(silent = false) {
+    try {
+      // Check Supabase session first
+      if (window.AdFlowCloud && window.AdFlowCloud.isAvailable()) {
+        const user = await window.AdFlowCloud.getSessionUser();
+        if (user) {
+          state.cloudMode = true;
+          state.cloudUser = user;
+          state.db = await window.AdFlowCloud.loadAll();
+          state.version = Number(state.db.version || 1);
+          if (!state.serverInfo && isLocalOrigin()) {
+            state.serverInfo = await api('/api/info').catch(() => null);
+          }
+          setSyncStatus(true);
+          updateCloudButton();
+          updateBadges();
+          render();
+          if (!silent) checkAutoBrowserNotification();
+          return;
+        }
+      }
+
+      state.cloudMode = false;
+      state.cloudUser = null;
+      updateCloudButton();
+
+      if (!isLocalOrigin()) {
+        // Deployed online: require Supabase login
+        state.db = { settings: {}, leads: [], meetings: [], quotes: [], contracts: [], campaigns: [], payments: [], dismissedAlerts: [] };
+        setSyncStatus(false);
+        openAuthModal();
+        return;
+      }
+
+      const [db, info] = await Promise.all([api('/api/state'), api('/api/info')]);
+      state.db = db;
+      state.version = Number(db.version || 0);
+      state.serverInfo = info;
+      setSyncStatus(true);
+      updateBadges();
+      render();
+      if (!silent) checkAutoBrowserNotification();
+    } catch (err) {
+      setSyncStatus(false);
+      if (!silent) toast('연결 실패: ' + err.message, 'error');
+    }
+  }
+
+  function setSyncStatus(online) {
+    state.syncOnline = online;
+    const pill = document.getElementById('syncPill');
+    const txt = document.getElementById('syncText');
+    if (!pill || !txt) return;
+    pill.classList.toggle('offline', !online);
+    if (state.cloudMode && state.cloudUser) {
+      txt.textContent = online ? '☁️ Supabase 동기화 중' : '클라우드 연결 끊김';
+    } else {
+      txt.textContent = online ? '실시간 동기화 중 (v' + state.version + ')' : '서버 연결 끊김';
+    }
+  }
+
+  async function saveEntity(col, item) {
+    if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
+      const saved = await window.AdFlowCloud.upsertEntity(col, item);
+      const list = state.db[col] || [];
+      const idx = list.findIndex((x) => x.id === item.id);
+      if (idx >= 0) list[idx] = saved;
+      else list.unshift(saved);
+      state.db[col] = list;
+      state.version = Date.now();
+      setSyncStatus(true);
+      updateBadges();
+      render();
+      return saved;
+    }
+    const resp = await api('/api/entity/' + col, {
+      method: 'POST',
+      body: JSON.stringify(item)
+    });
+    const list = state.db[col] || [];
+    const idx = list.findIndex((x) => x.id === item.id);
+    if (idx >= 0) list[idx] = resp.item;
+    else list.unshift(resp.item);
+    state.db[col] = list;
+    state.version = Number(resp.version || state.version + 1);
+    setSyncStatus(true);
+    updateBadges();
+    render();
+    return resp.item;
+  }
+
+  async function deleteEntity(col, id) {
+    if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
+      await window.AdFlowCloud.removeEntity(col, id);
+      state.db[col] = (state.db[col] || []).filter((x) => x.id !== id);
+      state.version = Date.now();
+      setSyncStatus(true);
+      updateBadges();
+      render();
+      return;
+    }
+    const resp = await api('/api/entity/' + col + '/' + encodeURIComponent(id), {
+      method: 'DELETE'
+    });
+    state.db[col] = (state.db[col] || []).filter((x) => x.id !== id);
+    state.version = Number(resp.version || state.version + 1);
+    setSyncStatus(true);
+    updateBadges();
+    render();
+  }
+
+  async function uploadImage(dataUrl, filename) {
+    if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
+      return window.AdFlowCloud.uploadContractImage(dataUrl, filename);
+    }
+    return api('/api/upload', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl, filename })
+    });
+  }
+
+  // Live multi-device sync check (local server mode)
+  setInterval(async () => {
+    if (document.hidden || !state.db || state.cloudMode || !isLocalOrigin()) return;
+    try {
+      const v = await api('/api/version');
+      setSyncStatus(true);
+      if (Number(v.version) !== state.version) {
+        const db = await api('/api/state');
+        state.db = db;
+        state.version = Number(db.version || 0);
+        setSyncStatus(true);
+        updateBadges();
+        if (document.getElementById('modalBackdrop').classList.contains('hidden') && state.view !== 'contracts' && state.view !== 'meetings') {
+          render();
+        }
+      }
+    } catch {
+      setSyncStatus(false);
+    }
+  }, 4000);
+
+  // ---------- Computed Alerts ----------
+  function computeAlerts() {
+    if (!state.db) return [];
+    const defaultDays = Number(state.db.settings?.defaultAlertDays ?? 7);
+    const dismissed = new Set(state.db.dismissedAlerts || []);
+    const alerts = [];
+
+    // Campaign ending soon or ended
+    for (const c of state.db.campaigns || []) {
+      if (c.status === 'ended' || c.status === 'renewed' || c.status === 'paused') continue;
+      const d = daysUntil(c.endDate);
+      const thresh = Number(c.alertDaysBefore ?? defaultDays);
+      if (d !== null && d <= thresh) {
+        const key = `cmp:${c.id}:${c.endDate}`;
+        if (dismissed.has(key)) continue;
+        alerts.push({
+          key,
+          type: 'campaign',
+          severity: d <= 2 ? 'urgent' : 'warn',
+          title: d < 0 ? `[종료 경과] ${c.clientCompany} - ${c.name}` : d === 0 ? `[오늘 종료] ${c.clientCompany} - ${c.name}` : `[종료 ${dDayLabel(d)}] ${c.clientCompany} - ${c.name}`,
+          desc: `집행 종료일 ${c.endDate} (알림 기준 D-${thresh}) · 연장 여부 확인 필요`,
+          targetView: 'campaigns',
+          itemId: c.id
+        });
+      }
+    }
+
+    // Overdue & due-soon payments
+    for (const p of state.db.payments || []) {
+      if (p.status === 'paid') continue;
+      const d = daysUntil(p.dueDate);
+      if (d !== null && d < 0) {
+        const key = `pay-overdue:${p.id}:${p.dueDate}`;
+        if (dismissed.has(key)) continue;
+        alerts.push({
+          key,
+          type: 'payment',
+          severity: 'urgent',
+          title: `[수금 연체 ${Math.abs(d)}일] ${p.clientCompany} · ${p.label}`,
+          desc: `예정일 ${p.dueDate} · 금액 ${won(p.amount)}`,
+          targetView: 'payments',
+          itemId: p.id
+        });
+      } else if (d !== null && d <= 3) {
+        const key = `pay-soon:${p.id}:${p.dueDate}`;
+        if (dismissed.has(key)) continue;
+        alerts.push({
+          key,
+          type: 'payment',
+          severity: 'warn',
+          title: `[수금 ${dDayLabel(d)}] ${p.clientCompany} · ${p.label}`,
+          desc: `예정일 ${p.dueDate} · 금액 ${won(p.amount)}`,
+          targetView: 'payments',
+          itemId: p.id
+        });
+      }
+    }
+
+    // Today's follow-up meetings
+    for (const l of state.db.leads || []) {
+      if (l.stage === 'contracted' || l.stage === 'lost') continue;
+      const d = daysUntil(l.nextActionDate);
+      if (d !== null && d <= 0) {
+        const key = `lead:${l.id}:${l.nextActionDate}`;
+        if (dismissed.has(key)) continue;
+        alerts.push({
+          key,
+          type: 'lead',
+          severity: 'info',
+          title: `[미팅/팔로업 ${d === 0 ? '오늘' : dDayLabel(d)}] ${l.company}`,
+          desc: `담당: ${l.contactName || '-'} · 단계: ${STAGE_MAP[l.stage]?.label || l.stage}`,
+          targetView: 'leads',
+          itemId: l.id
+        });
+      }
+    }
+
+    alerts.sort((a, b) => {
+      const rank = { urgent: 0, warn: 1, info: 2 };
+      return rank[a.severity] - rank[b.severity];
+    });
+    return alerts;
+  }
+
+  function updateBadges() {
+    if (!state.db) return;
+    const alerts = computeAlerts();
+    const cmpCount = alerts.filter((a) => a.type === 'campaign').length;
+    const payOverdue = (state.db.payments || []).filter((p) => p.status !== 'paid' && daysUntil(p.dueDate) < 0).length;
+
+    const setBadge = (id, count) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = count > 99 ? '99+' : String(count);
+      el.classList.toggle('hidden', count === 0);
+    };
+
+    setBadge('badgeDashboard', alerts.length);
+    setBadge('badgeCampaigns', cmpCount);
+    setBadge('badgePayments', payOverdue);
+    setBadge('bnavBadgeCampaigns', cmpCount);
+    setBadge('bnavBadgePayments', payOverdue);
+    setBadge('topbarAlertDot', alerts.length);
+  }
+
+  function canUseNotifications() {
+    return typeof window !== 'undefined' && 'Notification' in window && window.isSecureContext;
+  }
+
+  function checkAutoBrowserNotification() {
+    if (!canUseNotifications() || Notification.permission !== 'granted') return;
+    const notifiedKey = 'adflow_notified_' + todayStr();
+    if (sessionStorage.getItem(notifiedKey)) return;
+    const urgent = computeAlerts().filter((a) => a.severity === 'urgent' || a.type === 'campaign');
+    if (urgent.length > 0) {
+      sessionStorage.setItem(notifiedKey, '1');
+      new Notification(`AdFlow 알림 (${urgent.length}건)`, {
+        body: urgent[0].title,
+        icon: './icon-192.png'
+      });
+    }
+  }
+
+  // ---------- Modal Helpers ----------
+  function openModal({ title, bodyHtml, footerHtml = '', size = '', onMount = null }) {
+    const backdrop = document.getElementById('modalBackdrop');
+    const box = document.getElementById('modalBox');
+    box.className = 'modal ' + (size ? 'modal-' + size : '');
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = bodyHtml;
+    const footer = document.getElementById('modalFooter');
+    if (footerHtml) {
+      footer.innerHTML = footerHtml;
+      footer.classList.remove('hidden');
+    } else {
+      footer.innerHTML = '';
+      footer.classList.add('hidden');
+    }
+    backdrop.classList.remove('hidden');
+    if (onMount) onMount(box);
+  }
+
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.add('hidden');
+    document.getElementById('modalBody').innerHTML = '';
+    document.getElementById('modalFooter').innerHTML = '';
+  }
+
+  // ---------- Navigation ----------
+  function navigate(view) {
+    if (!VIEW_META[view]) view = 'dashboard';
+    state.view = view;
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === view);
+    });
+    document.getElementById('pageTitle').textContent = VIEW_META[view].title;
+    document.getElementById('pageSubtitle').textContent = VIEW_META[view].sub;
+    syncTabSearchBar();
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // ---------- Render Router ----------
+  function render() {
+    if (!state.db) return;
+    const container = document.getElementById('viewContainer');
+    switch (state.view) {
+      case 'dashboard': container.innerHTML = renderDashboard(); break;
+      case 'leads': container.innerHTML = renderLeads(); break;
+      case 'meetings': container.innerHTML = renderMeetings(); break;
+      case 'quotes': container.innerHTML = renderQuotes(); break;
+      case 'contracts': container.innerHTML = renderContracts(); break;
+      case 'campaigns': container.innerHTML = renderCampaigns(); break;
+      case 'payments': container.innerHTML = renderPayments(); break;
+      case 'settings': container.innerHTML = renderSettings(); break;
+    }
+    bindViewEvents();
+  }
+
+  // ---------- ① Dashboard View ----------
+  function renderDashboard() {
+    const db = state.db;
+    const alerts = computeAlerts();
+    const activeCampaigns = (db.campaigns || []).filter((c) => c.status === 'active');
+    const activeBudget = activeCampaigns.reduce((s, c) => s + Number(c.budget || 0), 0);
+    const defaultAlertDays = Number(db.settings?.defaultAlertDays ?? 7);
+    const endingSoon = activeCampaigns.filter((c) => {
+      const d = daysUntil(c.endDate);
+      return d !== null && d <= Number(c.alertDaysBefore ?? defaultAlertDays);
+    });
+
+    const thisMonth = todayStr().slice(0, 7);
+    const pendingPayments = (db.payments || []).filter((p) => p.status !== 'paid');
+    const thisMonthDue = pendingPayments
+      .filter((p) => (p.dueDate || '').startsWith(thisMonth))
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    const overduePayments = pendingPayments.filter((p) => daysUntil(p.dueDate) < 0);
+    const overdueTotal = overduePayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+
+    const urgentCount = alerts.filter((a) => a.severity === 'urgent').length;
+    const bannerHtml = alerts.length > 0 ? `
+      <div class="alert-banner ${urgentCount > 0 ? 'urgent' : ''}">
+        <div>
+          <div class="alert-banner-title">
+            ${urgentCount > 0 ? '🚨' : '⏰'} 확인이 필요한 알림 ${alerts.length}건이 있습니다
+          </div>
+          <div class="alert-banner-desc">${esc(alerts[0].title)} ${alerts.length > 1 ? `외 ${alerts.length - 1}건` : ''}</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm btn-primary" data-action="open-alerts">알림 확인</button>
+          <button class="btn btn-sm" data-goto="${esc(alerts[0].targetView)}">바로가기</button>
+        </div>
+      </div>
+    ` : '';
+
+    const stageCounts = ['new', 'meeting', 'quoted', 'review', 'contracted'].map((st) => ({
+      st,
+      label: STAGE_MAP[st].label,
+      count: (db.leads || []).filter((l) => l.stage === st).length
+    }));
+
+    const upcomingPayments = pendingPayments
+      .slice()
+      .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
+      .slice(0, 5);
+
+    const recentMeetings = (db.meetings || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 4);
+
+    return `
+      ${bannerHtml}
+      <section class="kpi-grid">
+        <div class="kpi-card clickable" data-goto="campaigns">
+          <div class="kpi-top">
+            <span class="kpi-label">진행 중 광고 집행</span>
+            <span class="kpi-icon" style="background:var(--primary-soft);color:var(--primary)">📢</span>
+          </div>
+          <div class="kpi-value">${activeCampaigns.length}건</div>
+          <div class="kpi-foot">총 집행 예산 ${wonShort(activeBudget)}원</div>
+        </div>
+        <div class="kpi-card clickable" data-goto="campaigns">
+          <div class="kpi-top">
+            <span class="kpi-label">종료 임박 알림</span>
+            <span class="kpi-icon" style="background:var(--amber-soft);color:var(--amber)">⏳</span>
+          </div>
+          <div class="kpi-value" style="color:${endingSoon.length ? 'var(--amber)' : 'inherit'}">${endingSoon.length}건</div>
+          <div class="kpi-foot">기준일 D-${defaultAlertDays} 이내 캠페인</div>
+        </div>
+        <div class="kpi-card clickable" data-goto="payments">
+          <div class="kpi-top">
+            <span class="kpi-label">이번 달 수금 예정</span>
+            <span class="kpi-icon" style="background:var(--emerald-soft);color:var(--emerald)">💰</span>
+          </div>
+          <div class="kpi-value">${wonShort(thisMonthDue)}원</div>
+          <div class="kpi-foot">전체 미수금 ${wonShort(pendingPayments.reduce((s, p) => s + Number(p.amount || 0), 0))}원</div>
+        </div>
+        <div class="kpi-card clickable" data-goto="payments">
+          <div class="kpi-top">
+            <span class="kpi-label">연체 · 미확인 수금</span>
+            <span class="kpi-icon" style="background:var(--rose-soft);color:var(--rose)">⚠️</span>
+          </div>
+          <div class="kpi-value" style="color:${overduePayments.length ? 'var(--rose)' : 'inherit'}">${overduePayments.length}건</div>
+          <div class="kpi-foot">${overdueTotal ? won(overdueTotal) + ' 확인 필요' : '연체 없음'}</div>
+        </div>
+      </section>
+
+      <div class="grid-split" style="margin-bottom:16px;">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">종료 임박 · 진행 중 캠페인</h3>
+              <div class="card-sub">종료일 임박 순으로 정렬됩니다</div>
+            </div>
+            <button class="btn btn-sm" data-goto="campaigns">전체 보기</button>
+          </div>
+          ${activeCampaigns.length === 0 ? `<div class="empty-state">진행 중인 캠페인이 없습니다.</div>` :
+            activeCampaigns.slice().sort((a, b) => (a.endDate || '').localeCompare(b.endDate || '')).slice(0, 4).map((c) => renderCampaignRowCompact(c)).join('')}
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">다가오는 수금 일정</h3>
+              <div class="card-sub">연체 및 입금 예정 항목</div>
+            </div>
+            <button class="btn btn-sm" data-goto="payments">수금 관리</button>
+          </div>
+          ${upcomingPayments.length === 0 ? `<div class="empty-state">예정된 수금 항목이 없습니다.</div>` : upcomingPayments.map((p) => {
+            const d = daysUntil(p.dueDate);
+            const badge = d < 0 ? `<span class="badge badge-rose">연체 ${Math.abs(d)}일</span>` : d <= 3 ? `<span class="badge badge-amber">${dDayLabel(d)}</span>` : `<span class="badge badge-neutral">${dDayLabel(d)}</span>`;
+            return `
+              <div class="list-row">
+                <div class="list-main">
+                  <div class="list-title">${esc(p.clientCompany)} ${badge}</div>
+                  <div class="list-meta">${esc(p.label)} · 예정일 ${esc(p.dueDate)}</div>
+                </div>
+                <div class="list-right">
+                  <strong style="font-variant-numeric:tabular-nums">${wonShort(p.amount)}원</strong>
+                  <button class="btn btn-sm btn-emerald" data-action="mark-paid" data-id="${esc(p.id)}">입금확인</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="grid-split">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">영업 파이프라인 현황</h3>
+              <div class="card-sub">단계를 클릭하면 해당 광고주 목록으로 이동합니다</div>
+            </div>
+            <button class="btn btn-sm btn-soft" data-action="new-lead">+ 예비광고주</button>
+          </div>
+          <div class="pipeline-bar">
+            ${stageCounts.map((sc) => `
+              <div class="pipe-step" data-pipe-stage="${sc.st}">
+                <div class="pipe-count">${sc.count}</div>
+                <div class="pipe-name">${sc.label}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">최근 미팅 결과</h3>
+              <div class="card-sub">예비 광고주 미팅 기록</div>
+            </div>
+            <button class="btn btn-sm" data-action="new-meeting">+ 미팅 기록</button>
+          </div>
+          ${recentMeetings.length === 0 ? `<div class="empty-state">등록된 미팅 기록이 없습니다.</div>` : recentMeetings.map((m) => `
+            <div class="list-row">
+              <div class="list-main">
+                <div class="list-title">${esc(m.company)} <span class="badge badge-purple">${esc(m.outcome || '미팅')}</span></div>
+                <div class="list-meta">${esc(m.date)} · ${esc(m.type || '대면')} · ${esc(m.summary).slice(0, 48)}${(m.summary || '').length > 48 ? '…' : ''}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCampaignRowCompact(c) {
+    const d = daysUntil(c.endDate);
+    const thresh = Number(c.alertDaysBefore ?? state.db.settings?.defaultAlertDays ?? 7);
+    const totalSpan = Math.max(1, (new Date(c.endDate + 'T00:00:00') - new Date(c.startDate + 'T00:00:00')) / 86400000);
+    const elapsed = Math.max(0, (new Date(todayStr() + 'T00:00:00') - new Date(c.startDate + 'T00:00:00')) / 86400000);
+    const pct = Math.min(100, Math.max(0, Math.round((elapsed / totalSpan) * 100)));
+    const isUrgent = d !== null && d <= 2;
+    const isWarn = d !== null && d <= thresh;
+    const badge = isUrgent ? `<span class="badge badge-rose">${dDayLabel(d)}</span>` : isWarn ? `<span class="badge badge-amber">${dDayLabel(d)}</span>` : `<span class="badge badge-primary">${dDayLabel(d)}</span>`;
+
+    return `
+      <div class="list-row" style="flex-direction:column;align-items:stretch;gap:7px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div class="list-main">
+            <div class="list-title">${esc(c.clientCompany)} · ${esc(c.name)} ${badge}</div>
+            <div class="list-meta">${esc(c.startDate)} ~ ${esc(c.endDate)} · ${wonShort(c.budget)}원</div>
+          </div>
+          <button class="btn btn-sm" data-action="extend-campaign" data-id="${esc(c.id)}">연장</button>
+        </div>
+        <div class="progress-wrap">
+          <div class="progress-track"><div class="progress-fill ${isUrgent ? 'rose' : isWarn ? 'amber' : ''}" style="width:${pct}%"></div></div>
+          <div class="progress-meta"><span>진행률 ${pct}%</span><span>알림 기준 D-${thresh}</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ---------- ② Leads View (with live Contract/Campaign/Payment link) ----------
+  function getLeadLinkedSummary(lead) {
+    const db = state.db || {};
+    const contracts = (db.contracts || []).filter((c) => (c.leadId && c.leadId === lead.id) || (c.clientCompany && c.clientCompany === lead.company));
+    const ctrIds = new Set(contracts.map((c) => c.id));
+    const campaigns = (db.campaigns || []).filter((cm) => (cm.contractId && ctrIds.has(cm.contractId)) || (cm.clientCompany && cm.clientCompany === lead.company));
+    const payments = (db.payments || []).filter((p) => (p.contractId && ctrIds.has(p.contractId)) || (p.clientCompany && p.clientCompany === lead.company));
+
+    // Contract media channels (merged unique)
+    const chSet = new Set(lead.channels || []);
+    for (const c of contracts) (c.mediaChannels || []).forEach((ch) => chSet.add(ch));
+    for (const cm of campaigns) (cm.channels || []).forEach((ch) => chSet.add(ch));
+    const channels = Array.from(chSet);
+
+    // Ad period (earliest start ~ latest end)
+    const starts = [lead.adStartDate, ...contracts.map((c) => c.startDate), ...campaigns.map((cm) => cm.startDate)].filter(Boolean).sort();
+    const ends = [lead.adEndDate, ...contracts.map((c) => c.endDate), ...campaigns.map((cm) => cm.endDate)].filter(Boolean).sort();
+    const startDate = starts[0] || '';
+    const endDate = ends[ends.length - 1] || '';
+
+    // Total & monthly ad spend
+    const ctrTotal = contracts.reduce((s, c) => s + Number(c.totalAmount || 0), 0);
+    const totalBudget = ctrTotal > 0 ? ctrTotal : Number(lead.totalBudget || 0);
+    let monthlyBudget = Number(lead.monthlyBudget || lead.expectedBudget || 0);
+    if (!monthlyBudget && totalBudget > 0) {
+      if (startDate && endDate) {
+        const days = Math.max(1, Math.round((new Date(endDate + 'T00:00:00') - new Date(startDate + 'T00:00:00')) / 86400000));
+        const months = Math.max(1, Math.round(days / 30));
+        monthlyBudget = Math.round(totalBudget / months);
+      } else {
+        monthlyBudget = totalBudget;
+      }
+    }
+
+    // Payment method & type (from latest linked contract, fallback to lead)
+    const latestCtr = contracts[0];
+    const paymentMethod = latestCtr?.paymentMethod || lead.paymentMethod || '';
+    const paymentType = latestCtr?.paymentType || lead.paymentType || '';
+    const installmentMonths = Number(latestCtr?.installmentMonths || lead.installmentMonths || 0);
+    const installmentDay = Number(latestCtr?.installmentDay || lead.installmentDay || 0);
+
+    // Payment schedule period (live from payments tab)
+    const dueDates = payments.map((p) => p.dueDate).filter(Boolean).sort();
+    const paymentPeriod = dueDates.length > 0
+      ? (dueDates[0] === dueDates[dueDates.length - 1] ? dueDates[0] : `${dueDates[0]} ~ ${dueDates[dueDates.length - 1]}`)
+      : (lead.paymentPeriod || '');
+    const paidCount = payments.filter((p) => p.status === 'paid').length;
+    const unpaidTotal = payments.filter((p) => p.status !== 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+
+    return {
+      isLinked: contracts.length > 0 || campaigns.length > 0 || payments.length > 0,
+      channels,
+      startDate,
+      endDate,
+      monthlyBudget,
+      totalBudget,
+      paymentMethod,
+      paymentType,
+      installmentMonths,
+      installmentDay,
+      paymentPeriod,
+      paymentsCount: payments.length,
+      paidCount,
+      unpaidTotal
+    };
+  }
+
+  function renderLeads() {
+    const db = state.db;
+    const leads = (db.leads || []).filter((l) => {
+      if (state.leadStageFilter !== 'all' && l.stage !== state.leadStageFilter) return false;
+      const sum = getLeadLinkedSummary(l);
+      return matchSearch(l.company, l.contactName, l.industry, l.notes, sum.channels.join(' '), sum.paymentMethod);
+    });
+
+    const filterBtns = [
+      ['all', '전체'],
+      ...Object.entries(STAGE_MAP).map(([k, v]) => [k, v.label])
+    ];
+
+    return `
+      <div class="toolbar">
+        <div class="chip-group">
+          ${filterBtns.map(([k, label]) => `
+            <button class="chip ${state.leadStageFilter === k ? 'active' : ''}" data-lead-filter="${k}">${label} (${k === 'all' ? (db.leads || []).length : (db.leads || []).filter((x) => x.stage === k).length})</button>
+          `).join('')}
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn" data-action="new-meeting">+ 미팅 기록</button>
+          <button class="btn btn-primary" data-action="new-lead">+ 예비 광고주 등록</button>
+        </div>
+      </div>
+
+      ${leads.length === 0 ? `<div class="card"><div class="empty-state"><strong>등록된 광고주가 없습니다.</strong>상단 버튼으로 새 예비 광고주를 등록해 보세요.</div></div>` : `
+        <div class="entity-grid">
+          ${leads.map((l) => {
+            const st = STAGE_MAP[l.stage] || STAGE_MAP.new;
+            const mtgs = (db.meetings || []).filter((m) => m.leadId === l.id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            const lastMtg = mtgs[0];
+            const info = getLeadLinkedSummary(l);
+            const endDDay = info.endDate ? daysUntil(info.endDate) : null;
+            const payMethodLabel = info.paymentMethod
+              ? `${info.paymentMethod === '카드 결제' ? '💳' : info.paymentMethod === '기타' ? '📝' : '🧾'} ${esc(info.paymentMethod)}${info.paymentType === '할부' ? ` · 할부 ${info.installmentMonths || 0}개월${info.installmentDay ? ` (매월 ${info.installmentDay}일)` : ''}` : (info.paymentType ? ` · ${esc(info.paymentType)}` : '')}`
+              : '-';
+            return `
+              <div class="entity-card">
+                <div class="entity-card-top">
+                  <div>
+                    <h3 class="entity-title">${esc(l.company)}</h3>
+                    <div class="entity-sub">${esc(l.industry || '업종 미지정')} · ${esc(l.contactName || '담당자 미지정')}</div>
+                  </div>
+                  <span class="badge ${st.badge}">${st.label}</span>
+                </div>
+
+                <!-- 월광고비 / 총광고비 -->
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:9px;padding:8px 10px;">
+                    <div style="font-size:11px;color:var(--text-muted);font-weight:700;">월광고비</div>
+                    <div style="font-size:15px;font-weight:800;font-variant-numeric:tabular-nums;">${won(info.monthlyBudget)}</div>
+                  </div>
+                  <div style="background:var(--primary-soft);border:1px solid #d7dcfb;border-radius:9px;padding:8px 10px;">
+                    <div style="font-size:11px;color:var(--primary);font-weight:700;">총광고비</div>
+                    <div style="font-size:15px;font-weight:800;color:var(--primary);font-variant-numeric:tabular-nums;">${info.totalBudget > 0 ? won(info.totalBudget) : '-'}</div>
+                  </div>
+                </div>
+
+                <!-- 계약 매체 -->
+                <div class="tag-row">
+                  ${info.channels.length ? info.channels.map((ch) => `<span class="tag">${esc(ch)}</span>`).join('') : '<span class="tag" style="color:var(--text-muted)">매체 미지정</span>'}
+                </div>
+
+                <!-- 연동된 광고기간 / 결제방식 / 결제기간 -->
+                <div class="entity-meta" style="background:var(--surface-alt);border-radius:9px;padding:9px 10px;gap:4px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span>📆 <strong>광고기간:</strong> ${info.startDate || info.endDate ? `${esc(info.startDate || '-')} ~ ${esc(info.endDate || '-')}` : '미설정'}</span>
+                    ${endDDay !== null && info.endDate ? `<span class="badge ${endDDay <= 2 ? 'badge-rose' : endDDay <= 7 ? 'badge-amber' : 'badge-neutral'}">${dDayLabel(endDDay)}</span>` : ''}
+                  </div>
+                  <div><strong>결제방식:</strong> ${payMethodLabel}</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span><strong>결제기간:</strong> ${esc(info.paymentPeriod || '미등록')}</span>
+                    ${info.paymentsCount > 0 ? `<button type="button" class="badge badge-primary" style="border:0;cursor:pointer;" data-action="go-lead-payments" data-company="${esc(l.company)}">완료 ${info.paidCount}/${info.paymentsCount} · 미수 ${wonShort(info.unpaidTotal)}</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="entity-meta">
+                  <div>📞 ${esc(l.phone || '-')} · ✉️ ${esc(l.email || '-')}</div>
+                  <div>👤 담당: ${esc(l.owner || '-')} · 다음 일정: <strong>${esc(l.nextActionDate || '-')}</strong></div>
+                  ${lastMtg ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">
+                    <strong>최근 미팅(${esc(lastMtg.outcome || '완료')})</strong>: ${esc(lastMtg.summary).slice(0, 62)}${(lastMtg.summary || '').length > 62 ? '…' : ''}
+                  </div>` : ''}
+                </div>
+                <div class="entity-actions">
+                  <button class="btn btn-sm btn-soft" data-action="view-meetings" data-id="${esc(l.id)}">미팅 (${mtgs.length})</button>
+                  <button class="btn btn-sm" data-action="quote-from-lead" data-id="${esc(l.id)}">견적 작성</button>
+                  <button class="btn btn-sm" data-action="edit-lead" data-id="${esc(l.id)}">수정</button>
+                  <button class="btn btn-sm btn-danger" data-action="delete-lead" data-id="${esc(l.id)}">삭제</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  // ---------- ②-B Meetings & Google Calendar View ----------
+  function parseMeetingText(raw) {
+    const text = String(raw || '').replace(/\r/g, '\n');
+    const getField = (labels) => {
+      for (const lbl of labels) {
+        const re = new RegExp(`(?:^|\\n)\\s*${lbl}\\s*[:：]\\s*([^\\n]+)`, 'i');
+        const m = text.match(re);
+        if (m) return m[1].trim();
+      }
+      return '';
+    };
+
+    const branch = getField(['지점명', '지점', '장소', '위치']);
+    const company = getField(['업체명', '상호명', '광고주', '회사명']);
+    const contactName = getField(['담당자', '대표자', '이름', '성함']);
+    const phone = getField(['연락처', '전화번호', '휴대폰', '번호']);
+    const visitRaw = getField(['방문시간', '방문일시', '미팅시간', '미팅일시', '일시', '시간']);
+    const notes = getField(['참고사항', '메모', '비고', '특이사항', '내용']);
+
+    // Parse Korean date/time like "12월 29일 화요일 오전 11시" or "12월 29일 오후 2시 30분"
+    const now = new Date();
+    let dateStr = todayStr();
+    let timeStr = '10:00';
+
+    if (visitRaw) {
+      const ymd = visitRaw.match(/(\d{4})[.\-/년\s]+(\d{1,2})[.\-/월\s]+(\d{1,2})/);
+      const md = visitRaw.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일?/);
+      const mdSlash = visitRaw.match(/(\d{1,2})[./](\d{1,2})/);
+      if (ymd) {
+        dateStr = `${ymd[1]}-${String(ymd[2]).padStart(2, '0')}-${String(ymd[3]).padStart(2, '0')}`;
+      } else if (md || mdSlash) {
+        const mm = Number((md || mdSlash)[1]);
+        const dd = Number((md || mdSlash)[2]);
+        let yy = now.getFullYear();
+        // If month is way earlier than current month (e.g., Dec -> Jan), assume next year
+        if (now.getMonth() + 1 >= 10 && mm <= 2) yy += 1;
+        dateStr = `${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      }
+
+      const koTime = visitRaw.match(/(오전|오후|저녁|밤|새벽|낮|AM|PM)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?/i);
+      const colonTime = visitRaw.match(/(오전|오후|AM|PM)?\s*(\d{1,2})\s*:\s*(\d{2})/i);
+      if (koTime) {
+        let hh = Number(koTime[2]);
+        const mi = Number(koTime[3] || 0);
+        const ap = (koTime[1] || '').toUpperCase();
+        if ((ap === '오후' || ap === '저녁' || ap === '밤' || ap === 'PM') && hh < 12) hh += 12;
+        if ((ap === '오전' || ap === '새벽' || ap === 'AM') && hh === 12) hh = 0;
+        timeStr = `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+      } else if (colonTime) {
+        let hh = Number(colonTime[2]);
+        const mi = Number(colonTime[3]);
+        const ap = (colonTime[1] || '').toUpperCase();
+        if ((ap === '오후' || ap === 'PM') && hh < 12) hh += 12;
+        if ((ap === '오전' || ap === 'AM') && hh === 12) hh = 0;
+        timeStr = `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+      }
+    }
+
+    return {
+      branch,
+      company,
+      contactName,
+      phone,
+      visitRaw,
+      visitDate: dateStr,
+      visitTime: timeStr,
+      date: `${dateStr} ${timeStr}`,
+      summary: notes || (visitRaw ? `방문 예정: ${visitRaw}` : ''),
+      notes,
+      rawText: raw
+    };
+  }
+
+  function toGCalTimestamp(dateTimeStr, addMinutes = 0) {
+    const m = String(dateTimeStr || '').match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+    if (!m) {
+      const d = new Date(Date.now() + addMinutes * 60000);
+      return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+    }
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 10), Number(m[5] || 0), 0);
+    d.setMinutes(d.getMinutes() + addMinutes);
+    return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}00`;
+  }
+
+  function buildGoogleCalendarUrl(mtg) {
+    const title = `[미팅] ${mtg.company || '광고주'}${mtg.branch ? ' (' + mtg.branch + ')' : ''}`;
+    const start = toGCalTimestamp(mtg.date, 0);
+    const end = toGCalTimestamp(mtg.date, 60);
+    const details = [
+      mtg.branch ? `지점명: ${mtg.branch}` : '',
+      mtg.company ? `업체명: ${mtg.company}` : '',
+      mtg.contactName ? `담당자: ${mtg.contactName}` : '',
+      mtg.phone ? `연락처: ${mtg.phone}` : '',
+      mtg.outcome ? `진행결과: ${mtg.outcome}` : '',
+      (mtg.notes || mtg.summary) ? `참고사항: ${mtg.notes || mtg.summary}` : '',
+      mtg.nextStep ? `다음 액션: ${mtg.nextStep}` : ''
+    ].filter(Boolean).join('\n');
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text: title,
+      dates: `${start}/${end}`,
+      ctz: 'Asia/Seoul',
+      location: mtg.branch || '',
+      details
+    });
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+  }
+
+  function exportMeetingsIcs(meetingsList, filename = 'adflow_meetings.ics') {
+    const escIcs = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//AdFlow CRM/ERP//Meetings//KO',
+      'CALSCALE:GREGORIAN'
+    ];
+    for (const m of meetingsList) {
+      const start = toGCalTimestamp(m.date, 0);
+      const end = toGCalTimestamp(m.date, 60);
+      const summary = `[미팅] ${m.company || '광고주'}${m.branch ? ' (' + m.branch + ')' : ''}`;
+      const desc = [
+        m.branch ? `지점명: ${m.branch}` : '',
+        m.company ? `업체명: ${m.company}` : '',
+        m.contactName ? `담당자: ${m.contactName}` : '',
+        m.phone ? `연락처: ${m.phone}` : '',
+        m.notes || m.summary ? `참고사항: ${m.notes || m.summary}` : ''
+      ].filter(Boolean).join('\n');
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${m.id}@adflow.local`,
+        `DTSTART;TZID=Asia/Seoul:${start}`,
+        `DTEND;TZID=Asia/Seoul:${end}`,
+        `SUMMARY:${escIcs(summary)}`,
+        `LOCATION:${escIcs(m.branch || '')}`,
+        `DESCRIPTION:${escIcs(desc)}`,
+        'END:VEVENT'
+      );
+    }
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    toast('캘린더 파일(.ics)을 내려받았습니다. 구글 캘린더에서 가져오기 가능합니다!', 'success');
+  }
+
+  function renderMeetings() {
+    const db = state.db;
+    const d = state.meetingDraft || {
+      rawText: '',
+      branch: '',
+      company: '',
+      contactName: '',
+      phone: '',
+      visitDate: todayStr(),
+      visitTime: '11:00',
+      outcome: '예정',
+      notes: ''
+    };
+    const meetings = (db.meetings || []).filter((m) => {
+      if (state.meetingOutcomeFilter !== 'all' && (m.outcome || '예정') !== state.meetingOutcomeFilter) return false;
+      return matchSearch(m.company, m.branch, m.contactName, m.phone, m.summary, m.notes);
+    }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    return `
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📝 미팅 텍스트 붙여넣기 자동 등록</h3>
+            <div class="card-sub">카톡/문자로 받은 미팅 양식을 그대로 붙여넣으면 항목이 자동 분리되고 구글 캘린더에 바로 연동됩니다.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
+            <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
+          </div>
+        </div>
+
+        <div class="ocr-layout">
+          <div class="stack" style="gap:10px;">
+            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="지점명: 이문아이파크자이&#10;업체명: 파앤피파스타하우스&#10;담당자: 남성대표&#10;연락처: 0507-1307-6438 / 010-5133-6438&#10;방문시간: 12월 29일 화요일 오전 11시&#10;참고사항: 대당 6천원 안내">${esc(d.rawText || '')}</textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석하여 우측에 채우기</button>
+              <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
+            </div>
+          </div>
+
+          <form id="meetingQuickForm" class="stack" style="gap:10px;">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>지점명</label>
+                <input class="input" name="branch" value="${esc(d.branch || '')}" placeholder="예: 이문아이파크자이" />
+              </div>
+              <div class="form-group">
+                <label>업체명 *</label>
+                <input class="input" name="company" required value="${esc(d.company || '')}" placeholder="예: 파앤피파스타하우스" />
+              </div>
+              <div class="form-group">
+                <label>담당자</label>
+                <input class="input" name="contactName" value="${esc(d.contactName || '')}" placeholder="예: 남성대표" />
+              </div>
+              <div class="form-group">
+                <label>연락처</label>
+                <input class="input" name="phone" value="${esc(d.phone || '')}" placeholder="010-0000-0000" />
+              </div>
+              <div class="form-group">
+                <label>방문 날짜</label>
+                <input type="date" class="input" name="visitDate" value="${esc(d.visitDate || todayStr())}" />
+              </div>
+              <div class="form-group">
+                <label>방문 시간</label>
+                <input type="time" class="input" name="visitTime" value="${esc(d.visitTime || '11:00')}" />
+              </div>
+              <div class="form-group">
+                <label>진행 상태 / 결과</label>
+                <select class="select" name="outcome">
+                  ${['예정', '긍정', '견적요청', '추가제안', '보류', '실주'].map((o) => `<option ${(d.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group">
+                <label>다음 액션 예정일</label>
+                <input type="date" class="input" name="nextActionDate" value="${esc(d.nextActionDate || '')}" />
+              </div>
+              <div class="form-group full">
+                <label>참고사항 / 미팅 내용</label>
+                <textarea class="textarea" name="notes" placeholder="예: 대당 6천원 안내">${esc(d.notes || '')}</textarea>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;cursor:pointer;">
+                <input type="checkbox" name="syncLead" checked /> 예비 광고주 목록에도 자동 등록/연결
+              </label>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary btn-sm" data-save-mode="save">💾 미팅 저장</button>
+                <button type="submit" class="btn btn-emerald btn-sm" data-save-mode="gcal">📅 저장 후 구글 캘린더 열기</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="chip-group">
+          ${[['all', '전체'], ['예정', '예정'], ['긍정', '긍정'], ['견적요청', '견적요청'], ['추가제안', '추가제안'], ['보류', '보류'], ['실주', '실주']].map(([k, l]) => `
+            <button class="chip ${state.meetingOutcomeFilter === k ? 'active' : ''}" data-mtg-filter="${k}">${l}</button>
+          `).join('')}
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn btn-sm" data-action="new-meeting">+ 일반 미팅 등록</button>
+        </div>
+      </div>
+
+      ${meetings.length === 0 ? `<div class="card"><div class="empty-state">등록된 미팅이 없습니다. 상단 입력창에 미팅 텍스트를 붙여넣어 보세요!</div></div>` : `
+        <div class="entity-grid">
+          ${meetings.map((m) => {
+            const gcalUrl = buildGoogleCalendarUrl(m);
+            const outcomeBadge = m.outcome === '긍정' ? 'badge-emerald' : m.outcome === '견적요청' ? 'badge-amber' : m.outcome === '실주' ? 'badge-rose' : m.outcome === '예정' ? 'badge-sky' : 'badge-purple';
+            return `
+              <div class="entity-card">
+                <div class="entity-card-top">
+                  <div>
+                    <h3 class="entity-title">${esc(m.company)}</h3>
+                    <div class="entity-sub">${m.branch ? `📍 ${esc(m.branch)}` : '지점명 미입력'}</div>
+                  </div>
+                  <span class="badge ${outcomeBadge}">${esc(m.outcome || '미팅')}</span>
+                </div>
+                <div class="entity-meta">
+                  <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')}</div>
+                  ${m.contactName ? `<div>👤 담당자: ${esc(m.contactName)}</div>` : ''}
+                  ${m.phone ? `<div>📞 연락처: ${esc(m.phone)}</div>` : ''}
+                  ${(m.notes || m.summary) ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">${esc(m.notes || m.summary)}</div>` : ''}
+                </div>
+                <div class="entity-actions">
+                  <a class="btn btn-sm btn-primary" href="${esc(gcalUrl)}" target="_blank" rel="noopener">📅 구글 캘린더</a>
+                  <button class="btn btn-sm" data-action="export-one-ics" data-id="${esc(m.id)}">ICS</button>
+                  <button class="btn btn-sm btn-soft" data-action="quote-from-meeting" data-id="${esc(m.id)}">견적 작성</button>
+                  <button class="btn btn-sm btn-danger" data-action="delete-meeting" data-id="${esc(m.id)}">삭제</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  // ---------- ③ Quotes View ----------
+  function renderQuotes() {
+    const db = state.db;
+    const quotes = (db.quotes || []).filter((q) => {
+      if (state.quoteStatusFilter !== 'all' && q.status !== state.quoteStatusFilter) return false;
+      return matchSearch(q.quoteNumber, q.company, q.title, q.contactName);
+    });
+
+    return `
+      <div class="toolbar">
+        <div class="chip-group">
+          ${[['all', '전체'], ['draft', '작성 중'], ['sent', '발송 완료'], ['approved', '승인됨'], ['rejected', '보류/거절']].map(([k, label]) => `
+            <button class="chip ${state.quoteStatusFilter === k ? 'active' : ''}" data-quote-filter="${k}">${label}</button>
+          `).join('')}
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn btn-primary" data-action="new-quote">+ 새 견적서 작성</button>
+        </div>
+      </div>
+
+      ${quotes.length === 0 ? `<div class="card"><div class="empty-state"><strong>견적서가 없습니다.</strong>광고주에 발송할 견적서를 작성해 보세요.</div></div>` : `
+        <div class="card" style="padding:8px 16px;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>견적번호</th>
+                  <th>광고주 / 견적명</th>
+                  <th>발행일 · 유효기간</th>
+                  <th class="num">합계 금액 (VAT포함)</th>
+                  <th>상태</th>
+                  <th class="num">작업</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${quotes.map((q) => {
+                  const st = QUOTE_STATUS[q.status] || QUOTE_STATUS.draft;
+                  return `
+                    <tr>
+                      <td><strong>${esc(q.quoteNumber)}</strong></td>
+                      <td>
+                        <div style="font-weight:700">${esc(q.company)}</div>
+                        <div style="font-size:12px;color:var(--text-muted)">${esc(q.title)}</div>
+                      </td>
+                      <td>
+                        <div>${esc(q.issueDate)}</div>
+                        <div style="font-size:11.5px;color:var(--text-muted)">~ ${esc(q.validUntil)}</div>
+                      </td>
+                      <td class="num"><strong>${won(q.totalAmount)}</strong></td>
+                      <td><span class="badge ${st.badge}">${st.label}</span></td>
+                      <td class="num">
+                        <div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                          <button class="btn btn-sm btn-soft" data-action="preview-quote" data-id="${esc(q.id)}">미리보기·발송</button>
+                          <button class="btn btn-sm" data-action="convert-quote" data-id="${esc(q.id)}">계약전환</button>
+                          <button class="btn btn-sm" data-action="edit-quote" data-id="${esc(q.id)}">수정</button>
+                          <button class="btn btn-sm btn-danger" data-action="delete-quote" data-id="${esc(q.id)}">삭제</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+    `;
+  }
+
+  // ---------- ④ Contracts & OCR View ----------
+  function renderContracts() {
+    const db = state.db;
+    const contracts = (db.contracts || []).filter((c) =>
+      matchSearch(c.contractNumber, c.clientCompany, c.title, c.contactName, c.businessNumber)
+    );
+    const hasGemini = Boolean(db.hasGeminiKey || state.serverInfo?.hasGeminiKey);
+
+    const draft = state.ocrDraft;
+    return `
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📸 계약서 이미지 자동 추출 등록</h3>
+            <div class="card-sub">
+              ${hasGemini
+                ? '✅ Gemini AI 비전 추출이 활성화되어 있습니다. 계약서 사진에서 내용과 수금 스케줄을 자동 추출합니다.'
+                : '💡 현재 AI API 키가 미설정 상태입니다. 설정 탭에 Gemini 키를 입력하면 정밀 AI 추출을 쓸 수 있으며, 아래 버튼으로 브라우저 OCR 및 샘플 계약서 체험도 바로 가능합니다.'}
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-soft" data-action="demo-contract">🧪 샘플 계약서로 바로 체험</button>
+            ${draft ? `<button class="btn btn-sm" data-action="clear-ocr-draft">초기화</button>` : ''}
+          </div>
+        </div>
+
+        <div class="ocr-layout">
+          <div>
+            <div class="dropzone" id="contractDropzone">
+              ${draft?.previewUrl ? `
+                <img src="${esc(draft.previewUrl)}" alt="계약서 미리보기" class="contract-preview-img" />
+                <div style="font-size:12px;color:var(--text-muted);">${esc(draft.filename || '업로드된 계약서')} · ${esc(draft.sourceLabel || '')}</div>
+              ` : `
+                <div style="font-size:36px;">📄</div>
+                <div style="font-weight:750;">계약서 사진을 올리거나 촬영하세요</div>
+                <div style="font-size:12.5px;color:var(--text-muted);">PC에서는 드래그 & 드롭, 안드로이드에서는 카메라 촬영 가능</div>
+              `}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                  📷 사진 촬영 / 선택
+                  <input type="file" id="contractFileInput" accept="image/*" capture="environment" style="display:none;" />
+                </label>
+                <label class="btn btn-sm" style="cursor:pointer;">
+                  📁 파일 불러오기
+                  <input type="file" id="contractGalleryInput" accept="image/*" style="display:none;" />
+                </label>
+                ${draft?.dataUrl ? `<button class="btn btn-sm btn-soft" data-action="run-ocr-again">🔍 자동 추출 다시 실행</button>` : ''}
+              </div>
+              <div id="ocrStatusMsg" style="font-size:12px;font-weight:600;color:var(--primary);"></div>
+            </div>
+          </div>
+
+          <form id="contractDraftForm" class="stack">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>계약번호</label>
+                <input class="input" name="contractNumber" value="${esc(draft?.fields?.contractNumber || '')}" placeholder="C-2026-001" />
+              </div>
+              <div class="form-group">
+                <label>광고주 상호명 *</label>
+                <input class="input" name="clientCompany" required value="${esc(draft?.fields?.clientCompany || '')}" placeholder="예: 주식회사 블룸라이프" />
+              </div>
+              <div class="form-group full">
+                <label>계약명 / 캠페인명 *</label>
+                <input class="input" name="title" required value="${esc(draft?.fields?.title || '')}" placeholder="예: 봄 시즌 통합 퍼포먼스 광고 대행" />
+              </div>
+              <div class="form-group">
+                <label>사업자등록번호</label>
+                <input class="input" name="businessNumber" value="${esc(draft?.fields?.businessNumber || '')}" placeholder="000-00-00000" />
+              </div>
+              <div class="form-group">
+                <label>담당자명</label>
+                <input class="input" name="contactName" value="${esc(draft?.fields?.contactName || '')}" placeholder="홍길동 팀장" />
+              </div>
+              <div class="form-group">
+                <label>연락처</label>
+                <input class="input" name="contactPhone" value="${esc(draft?.fields?.contactPhone || '')}" placeholder="010-0000-0000" />
+              </div>
+              <div class="form-group">
+                <label>이메일</label>
+                <input class="input" name="contactEmail" value="${esc(draft?.fields?.contactEmail || '')}" placeholder="contact@company.kr" />
+              </div>
+              <div class="form-group">
+                <label>광고 시작일</label>
+                <input type="date" class="input" name="startDate" value="${esc(draft?.fields?.startDate || todayStr())}" />
+              </div>
+              <div class="form-group">
+                <label>광고 종료일 (알림 기준)</label>
+                <input type="date" class="input" name="endDate" value="${esc(draft?.fields?.endDate || addDays(todayStr(), 30))}" />
+              </div>
+              <div class="form-group">
+                <label>공급가액 (원)</label>
+                <input type="number" class="input" name="supplyAmount" id="ctrSupply" value="${esc(draft?.fields?.supplyAmount ?? 0)}" />
+              </div>
+              <div class="form-group">
+                <label>총 계약금액 (VAT포함)</label>
+                <input type="number" class="input" name="totalAmount" id="ctrTotal" value="${esc(draft?.fields?.totalAmount ?? 0)}" />
+              </div>
+              <div class="form-group full">
+                <label>집행 매체 (쉼표로 구분)</label>
+                <input class="input" name="mediaChannels" value="${esc((draft?.fields?.mediaChannels || []).join(', '))}" placeholder="메타 광고, 네이버 검색광고, 유튜브" />
+              </div>
+              <div class="form-group full">
+                <label>결제 조건 / 특약 메모</label>
+                <input class="input" name="paymentTerms" value="${esc(draft?.fields?.paymentTerms || '선금 50% / 잔금 50%')}" />
+              </div>
+              <div class="form-group">
+                <label>수금 방식 *</label>
+                <select class="select" name="paymentMethod" id="ctrPaymentMethod">
+                  <option value="세금계산서" ${(draft?.fields?.paymentMethod || '세금계산서') === '세금계산서' ? 'selected' : ''}>세금계산서</option>
+                  <option value="카드 결제" ${draft?.fields?.paymentMethod === '카드 결제' ? 'selected' : ''}>카드 결제</option>
+                  <option value="기타" ${draft?.fields?.paymentMethod === '기타' ? 'selected' : ''}>기타</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>결제 형태 *</label>
+                <select class="select" name="paymentType" id="ctrPaymentType">
+                  <option value="일시불" ${(draft?.fields?.paymentType || '일시불') !== '할부' ? 'selected' : ''}>일시불</option>
+                  <option value="할부" ${draft?.fields?.paymentType === '할부' ? 'selected' : ''}>할부</option>
+                </select>
+              </div>
+              <div class="form-group full ${draft?.fields?.paymentType === '할부' ? '' : 'hidden'}" id="ctrInstallmentWrap">
+                <div class="pay-opt-box">
+                  <div style="font-size:12px;font-weight:750;color:var(--primary);">할부 상세 정보 (수금 스케줄에 월별 자동 반영)</div>
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label>할부 개월 수 (개월)</label>
+                      <input type="number" class="input" name="installmentMonths" id="ctrInstMonths" min="2" max="36" value="${esc(draft?.fields?.installmentMonths || 3)}" placeholder="예: 3" />
+                    </div>
+                    <div class="form-group">
+                      <label>할부 결제일 (매월 D일)</label>
+                      <input type="number" class="input" name="installmentDay" id="ctrInstDay" min="1" max="31" value="${esc(draft?.fields?.installmentDay || 15)}" placeholder="예: 15" />
+                    </div>
+                  </div>
+                  <div class="help-text" id="ctrInstPreview"></div>
+                </div>
+              </div>
+              <div class="form-group full">
+                <label>기타 사항 (추가 메모 / 특이조건)</label>
+                <textarea class="textarea" name="notes" placeholder="수금 관련 특이사항, 담당자 요청사항 등 기타 내용을 입력하세요.">${esc(draft?.fields?.notes || '')}</textarea>
+              </div>
+            </div>
+
+            <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;">
+                  <input type="checkbox" name="autoPayments" checked /> 수금 스케줄 자동 생성
+                </label>
+                <select class="select" name="splitPreset" id="ctrSplitPreset" style="width:auto;height:30px;padding:0 8px;font-size:12px;">
+                  <option value="auto" selected>결제 형태 기준 자동 (할부/추출일정)</option>
+                  <option value="50-50">선금 50% / 잔금 50%</option>
+                  <option value="40-30-30">계약금 40% / 중도 30% / 잔금 30%</option>
+                  <option value="30-40-30">계약금 30% / 중도 40% / 잔금 30%</option>
+                  <option value="100">일시 수금 (100%)</option>
+                </select>
+              </div>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;">
+                  <input type="checkbox" name="autoCampaign" checked /> 광고 집행 캠페인 자동 등록
+                </label>
+                <div style="display:flex;align-items:center;gap:6px;font-size:12px;">
+                  <span>종료 전 알림</span>
+                  <input type="number" class="input" name="alertDaysBefore" value="${esc(db.settings?.defaultAlertDays ?? 7)}" style="width:62px;padding:4px 8px;" min="1" max="60" />
+                  <span>일 전</span>
+                </div>
+              </div>
+              ${draft?.fields?.paymentSchedule?.length ? `
+                <div style="margin-top:8px;font-size:12px;color:var(--text-secondary);">
+                  <strong>추출된 수금 스케줄 미리보기:</strong>
+                  ${draft.fields.paymentSchedule.map((ps) => `<div>· ${esc(ps.label)}: ${esc(ps.dueDate)} / ${won(ps.amount)}</div>`).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;gap:8px;">
+              <button type="submit" class="btn btn-primary">💾 계약 저장 (캠페인·수금 연동)</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">저장된 계약서 목록 (${contracts.length}건)</h3>
+            <div class="card-sub">원본 계약서 이미지와 추출 정보를 언제든 열람할 수 있습니다</div>
+          </div>
+        </div>
+        ${contracts.length === 0 ? `<div class="empty-state">저장된 계약서가 없습니다.</div>` : `
+          <div class="entity-grid">
+            ${contracts.map((c) => `
+              <div class="entity-card">
+                <div class="entity-card-top">
+                  <div>
+                    <h3 class="entity-title">${esc(c.clientCompany)}</h3>
+                    <div class="entity-sub">${esc(c.title)}</div>
+                  </div>
+                  <span class="badge badge-primary">${esc(c.extractionSource || '등록됨')}</span>
+                </div>
+                <div class="entity-amount">${won(c.totalAmount)}</div>
+                <div class="tag-row">
+                  <span class="tag">${c.paymentMethod === '카드 결제' ? '💳 카드 결제' : c.paymentMethod === '기타' ? '📝 기타' : '🧾 세금계산서'}</span>
+                  <span class="tag">${c.paymentType === '할부' ? `할부 ${c.installmentMonths || 0}개월 (매월 ${c.installmentDay || '-'}일)` : '일시불'}</span>
+                </div>
+                <div class="entity-meta">
+                  <div>계약번호: ${esc(c.contractNumber || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
+                  <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}</div>
+                  <div>결제조건: ${esc(c.paymentTerms || '-')}</div>
+                  ${c.notes ? `<div>기타: ${esc(c.notes)}</div>` : ''}
+                </div>
+                <div class="entity-actions">
+                  ${c.imageUrl ? `<button class="btn btn-sm btn-soft" data-action="view-contract-img" data-url="${esc(c.imageUrl)}" data-title="${esc(c.clientCompany + ' 계약서')}">원본 이미지</button>` : ''}
+                  <button class="btn btn-sm" data-action="edit-contract" data-id="${esc(c.id)}">수정</button>
+                  <button class="btn btn-sm" data-action="split-payment-for-contract" data-id="${esc(c.id)}">수금 분할</button>
+                  <button class="btn btn-sm btn-danger" data-action="delete-contract" data-id="${esc(c.id)}">삭제</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  // ---------- ⑤ Campaigns & Alerts View ----------
+  function renderCampaigns() {
+    const db = state.db;
+    const defaultDays = Number(db.settings?.defaultAlertDays ?? 7);
+    const list = (db.campaigns || []).filter((c) => {
+      const d = daysUntil(c.endDate);
+      const thresh = Number(c.alertDaysBefore ?? defaultDays);
+      if (state.campaignFilter === 'ending' && !(c.status === 'active' && d !== null && d <= thresh)) return false;
+      if (state.campaignFilter === 'active' && c.status !== 'active') return false;
+      if (state.campaignFilter === 'ended' && c.status !== 'ended' && c.status !== 'renewed') return false;
+      return matchSearch(c.clientCompany, c.name, c.owner, (c.channels || []).join(' '));
+    }).sort((a, b) => (a.endDate || '').localeCompare(b.endDate || ''));
+
+    return `
+      <div class="toolbar">
+        <div class="chip-group">
+          ${[['all', '전체'], ['ending', '종료 임박'], ['active', '집행 중'], ['ended', '종료/재계약']].map(([k, l]) => `
+            <button class="chip ${state.campaignFilter === k ? 'active' : ''}" data-cmp-filter="${k}">${l}</button>
+          `).join('')}
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn" data-action="test-browser-alert">🔔 알림 테스트</button>
+          <button class="btn btn-primary" data-action="new-campaign">+ 캠페인 등록</button>
+        </div>
+      </div>
+
+      ${list.length === 0 ? `<div class="card"><div class="empty-state">조건에 해당하는 캠페인이 없습니다.</div></div>` : `
+        <div class="entity-grid">
+          ${list.map((c) => {
+            const d = daysUntil(c.endDate);
+            const thresh = Number(c.alertDaysBefore ?? defaultDays);
+            const totalSpan = Math.max(1, (new Date(c.endDate + 'T00:00:00') - new Date(c.startDate + 'T00:00:00')) / 86400000);
+            const elapsed = Math.max(0, (new Date(todayStr() + 'T00:00:00') - new Date(c.startDate + 'T00:00:00')) / 86400000);
+            const pct = Math.min(100, Math.max(0, Math.round((elapsed / totalSpan) * 100)));
+            const isAlert = c.status === 'active' && d !== null && d <= thresh;
+            const isUrgent = c.status === 'active' && d !== null && d <= 2;
+
+            let badge = `<span class="badge badge-neutral">종료됨</span>`;
+            if (c.status === 'active') {
+              badge = isUrgent ? `<span class="badge badge-rose">종료 ${dDayLabel(d)}</span>` : isAlert ? `<span class="badge badge-amber">종료 임박 ${dDayLabel(d)}</span>` : `<span class="badge badge-emerald">집행 중 ${dDayLabel(d)}</span>`;
+            } else if (c.status === 'renewed') {
+              badge = `<span class="badge badge-primary">재계약 완료</span>`;
+            } else if (c.status === 'paused') {
+              badge = `<span class="badge badge-neutral">일시중지</span>`;
+            }
+
+            return `
+              <div class="entity-card" style="${isUrgent ? 'border-color:#f2a6b0;' : isAlert ? 'border-color:#f2cf88;' : ''}">
+                <div class="entity-card-top">
+                  <div>
+                    <h3 class="entity-title">${esc(c.clientCompany)}</h3>
+                    <div class="entity-sub">${esc(c.name)}</div>
+                  </div>
+                  ${badge}
+                </div>
+                <div class="tag-row">
+                  ${(c.channels || []).map((ch) => `<span class="tag">${esc(ch)}</span>`).join('')}
+                </div>
+                <div class="progress-wrap">
+                  <div class="progress-track">
+                    <div class="progress-fill ${isUrgent ? 'rose' : isAlert ? 'amber' : c.status === 'ended' ? 'emerald' : ''}" style="width:${pct}%"></div>
+                  </div>
+                  <div class="progress-meta"><span>${esc(c.startDate)} ~ ${esc(c.endDate)}</span><span>${pct}%</span></div>
+                </div>
+                <div class="entity-meta">
+                  <div>예산: <strong>${won(c.budget)}</strong> · 담당: ${esc(c.owner || '-')}</div>
+                  <div>종료 알림 설정: 종료 <strong>${thresh}일 전</strong> 알림</div>
+                  ${c.notes ? `<div>메모: ${esc(c.notes)}</div>` : ''}
+                </div>
+                <div class="entity-actions">
+                  <button class="btn btn-sm btn-primary" data-action="extend-campaign" data-id="${esc(c.id)}">기간 연장</button>
+                  <button class="btn btn-sm" data-action="edit-campaign" data-id="${esc(c.id)}">수정</button>
+                  <button class="btn btn-sm btn-danger" data-action="delete-campaign" data-id="${esc(c.id)}">삭제</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
+  // ---------- ⑥ Payments View ----------
+  function shiftYearMonth(ym, delta) {
+    const [y, m] = ym.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function formatYearMonthKo(ym) {
+    const [y, m] = ym.split('-').map(Number);
+    return `${y}년 ${m}월`;
+  }
+
+  function renderPaymentCalendar(ym, monthItems) {
+    const [y, m] = ym.split('-').map(Number);
+    const firstDow = new Date(y, m - 1, 1).getDay();
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const today = todayStr();
+
+    const byDate = {};
+    for (const p of monthItems) {
+      if (!p.dueDate) continue;
+      if (!byDate[p.dueDate]) byDate[p.dueDate] = [];
+      byDate[p.dueDate].push(p);
+    }
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push(`<div class="cal-cell empty"></div>`);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${ym}-${String(day).padStart(2, '0')}`;
+      const dow = (firstDow + day - 1) % 7;
+      const items = byDate[iso] || [];
+      const hasOverdue = items.some((p) => p.status !== 'paid' && daysUntil(p.dueDate) < 0);
+      const hasPending = items.some((p) => p.status !== 'paid' && daysUntil(p.dueDate) >= 0);
+      const hasPaid = items.some((p) => p.status === 'paid');
+      const totalDayAmt = items.reduce((s, p) => s + Number(p.amount || 0), 0);
+      const cls = [
+        'cal-cell',
+        dow === 0 ? 'sun' : dow === 6 ? 'sat' : '',
+        iso === today ? 'today' : '',
+        state.paymentDate === iso ? 'selected' : ''
+      ].filter(Boolean).join(' ');
+      cells.push(`
+        <button type="button" class="${cls}" data-cal-date="${iso}" title="${iso}${items.length ? ' · ' + items.length + '건 / ' + won(totalDayAmt) : ''}">
+          <span class="cal-day-num">${day}</span>
+          ${items.length ? `
+            <div class="cal-dots">
+              ${hasOverdue ? '<span class="cal-dot rose"></span>' : ''}
+              ${hasPending ? '<span class="cal-dot amber"></span>' : ''}
+              ${hasPaid ? '<span class="cal-dot emerald"></span>' : ''}
+              <span class="cal-amt">${wonShort(totalDayAmt)}</span>
+            </div>
+          ` : ''}
+        </button>
+      `);
+    }
+
+    return `
+      <div class="card cal-card">
+        <div class="cal-header">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:14px;">📅 ${formatYearMonthKo(ym)} 수금 달력</strong>
+            ${state.paymentDate ? `<span class="badge badge-primary">${esc(state.paymentDate)} 선택됨</span><button class="btn btn-sm" data-action="clear-pay-date">날짜 해제 (월 전체)</button>` : `<span style="font-size:12px;color:var(--text-muted);">날짜를 클릭해 해당 일 예정 내역을 보세요</span>`}
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="cal-legend">
+              <span><i class="cal-dot rose"></i>연체</span>
+              <span><i class="cal-dot amber"></i>예정</span>
+              <span><i class="cal-dot emerald"></i>완료</span>
+            </div>
+            <input type="date" class="input" id="payQuickDate" value="${esc(state.paymentDate || '')}" style="width:auto;height:32px;padding:0 8px;font-size:12px;" title="날짜 직접 선택" />
+          </div>
+        </div>
+        <div class="cal-grid">
+          <div class="cal-dow sun">일</div><div class="cal-dow">월</div><div class="cal-dow">화</div>
+          <div class="cal-dow">수</div><div class="cal-dow">목</div><div class="cal-dow">금</div><div class="cal-dow sat">토</div>
+          ${cells.join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPayments() {
+    const db = state.db;
+    const all = db.payments || [];
+    if (!state.paymentMonth) state.paymentMonth = todayStr().slice(0, 7);
+
+    const monthItems = state.paymentViewAll
+      ? all
+      : all.filter((p) => (p.dueDate || '').startsWith(state.paymentMonth));
+
+    const scopeItems = (!state.paymentViewAll && state.paymentDate)
+      ? monthItems.filter((p) => p.dueDate === state.paymentDate)
+      : monthItems;
+
+    const totalAmt = scopeItems.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const paidAmt = scopeItems.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+    const pendingList = scopeItems.filter((p) => p.status !== 'paid');
+    const pendingAmt = pendingList.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const overdueList = pendingList.filter((p) => daysUntil(p.dueDate) < 0);
+    const overdueAmt = overdueList.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const scopeLabel = state.paymentViewAll ? '전체 기간' : (state.paymentDate ? state.paymentDate : formatYearMonthKo(state.paymentMonth));
+
+    const list = scopeItems.filter((p) => {
+      const d = daysUntil(p.dueDate);
+      if (state.paymentFilter === 'overdue' && !(p.status !== 'paid' && d < 0)) return false;
+      if (state.paymentFilter === 'soon' && !(p.status !== 'paid' && d >= 0 && d <= 7)) return false;
+      if (state.paymentFilter === 'pending' && p.status === 'paid') return false;
+      if (state.paymentFilter === 'paid' && p.status !== 'paid') return false;
+      return matchSearch(p.clientCompany, p.contractTitle, p.label, p.method, p.notes);
+    }).sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'paid' ? 1 : -1;
+      return (a.dueDate || '').localeCompare(b.dueDate || '');
+    });
+
+    return `
+      <div class="month-nav-bar">
+        <div class="month-switcher">
+          <button class="btn btn-sm" data-action="pay-prev-month" title="이전 달">◀</button>
+          <input type="month" class="month-label-input" id="payMonthInput" value="${esc(state.paymentMonth)}" />
+          <button class="btn btn-sm" data-action="pay-next-month" title="다음 달">▶</button>
+          <button class="btn btn-sm btn-soft" data-action="pay-this-month">이번 달</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm ${!state.paymentViewAll ? 'btn-primary' : ''}" data-action="pay-mode-month">월별 보기</button>
+          <button class="btn btn-sm ${state.paymentViewAll ? 'btn-primary' : ''}" data-action="pay-mode-all">전체 기간 (${all.length})</button>
+          ${!state.paymentViewAll ? `<button class="btn btn-sm" data-action="toggle-pay-cal">${state.showPaymentCalendar ? '달력 접기' : '달력 펼치기'}</button>` : ''}
+        </div>
+      </div>
+
+      ${(!state.paymentViewAll && state.showPaymentCalendar) ? renderPaymentCalendar(state.paymentMonth, monthItems) : ''}
+
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">${esc(scopeLabel)} 수금 합계</div>
+          <div class="kpi-value">${wonShort(totalAmt)}원</div>
+          <div class="kpi-foot">총 ${scopeItems.length}회차</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">수금 완료</div>
+          <div class="kpi-value" style="color:var(--emerald)">${wonShort(paidAmt)}원</div>
+          <div class="kpi-foot">수금률 ${totalAmt ? Math.round((paidAmt / totalAmt) * 100) : 0}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">입금 예정 (미수금)</div>
+          <div class="kpi-value">${wonShort(pendingAmt)}원</div>
+          <div class="kpi-foot">${pendingList.length}회차 대기</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">연체 미수금</div>
+          <div class="kpi-value" style="color:${overdueAmt ? 'var(--rose)' : 'inherit'}">${wonShort(overdueAmt)}원</div>
+          <div class="kpi-foot">${overdueList.length}건 확인 필요</div>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <div class="chip-group">
+          ${[['all', '전체'], ['overdue', '연체'], ['soon', '7일 이내'], ['pending', '미수금 전체'], ['paid', '수금 완료']].map(([k, l]) => `
+            <button class="chip ${state.paymentFilter === k ? 'active' : ''}" data-pay-filter="${k}">${l}</button>
+          `).join('')}
+        </div>
+        <div class="toolbar-actions">
+          <button class="btn" data-action="export-payments-csv">📥 CSV 내보내기</button>
+          <button class="btn btn-primary" data-action="new-payment">+ 수금 일정 등록</button>
+        </div>
+      </div>
+
+      ${list.length === 0 ? `<div class="card"><div class="empty-state"><strong>${esc(scopeLabel)}에 해당하는 수금 일정이 없습니다.</strong>다른 달/날짜를 선택하거나 우측 상단 버튼으로 등록해 보세요.</div></div>` : `
+        <div class="card" style="padding:8px 16px;">
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>광고주 / 계약</th>
+                  <th>회차 · 수금방식</th>
+                  <th>결제/예정일</th>
+                  <th class="num">금액</th>
+                  <th>세금계산서</th>
+                  <th>상태</th>
+                  <th class="num">처리</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((p) => {
+                  const d = daysUntil(p.dueDate);
+                  let statusBadge = `<span class="badge badge-emerald">완료 (${esc(p.paidDate || '')})</span>`;
+                  if (p.status !== 'paid') {
+                    statusBadge = d < 0 ? `<span class="badge badge-rose">연체 ${Math.abs(d)}일</span>` : d <= 3 ? `<span class="badge badge-amber">임박 ${dDayLabel(d)}</span>` : `<span class="badge badge-neutral">예정 ${dDayLabel(d)}</span>`;
+                  }
+                  const mLabel = p.method || '세금계산서';
+                  return `
+                    <tr>
+                      <td>
+                        <div style="font-weight:700">${esc(p.clientCompany)}</div>
+                        <div style="font-size:12px;color:var(--text-muted)">${esc(p.contractTitle || '')}</div>
+                      </td>
+                      <td>
+                        <div>${esc(p.label)}</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">${esc(mLabel)}</div>
+                      </td>
+                      <td>${esc(p.dueDate)}</td>
+                      <td class="num"><strong>${won(p.amount)}</strong></td>
+                      <td>
+                        <button class="btn btn-sm ${p.taxInvoiceIssued ? 'btn-soft' : ''}" data-action="toggle-tax" data-id="${esc(p.id)}">
+                          ${p.taxInvoiceIssued ? '발행완료' : '미발행'}
+                        </button>
+                      </td>
+                      <td>${statusBadge}</td>
+                      <td class="num">
+                        <div style="display:inline-flex;gap:5px;">
+                          ${p.status !== 'paid'
+                            ? `<button class="btn btn-sm btn-emerald" data-action="mark-paid" data-id="${esc(p.id)}">입금확인</button>`
+                            : `<button class="btn btn-sm" data-action="unmark-paid" data-id="${esc(p.id)}">미수전환</button>`}
+                          <button class="btn btn-sm" data-action="edit-payment" data-id="${esc(p.id)}">수정</button>
+                          <button class="btn btn-sm btn-danger" data-action="delete-payment" data-id="${esc(p.id)}">삭제</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+    `;
+  }
+
+  // ---------- ⑦ Settings & Mobile Connect View ----------
+  function renderSettings() {
+    const s = state.db.settings || {};
+    const info = state.serverInfo || {};
+    const mobileUrl = info.mobileUrl || window.location.origin;
+    const hasKey = Boolean(state.db.hasGeminiKey || info.hasGeminiKey);
+
+    return `
+      <div class="grid-2">
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">📱 안드로이드 스마트폰 연결</h3>
+            <div class="card-sub">PC와 같은 Wi-Fi에 연결된 스마트폰 브라우저에서 아래 주소로 접속하면 실시간으로 같은 데이터를 공유합니다.</div>
+          </div>
+          <div class="connect-url-box">
+            <div>
+              <div style="font-size:11.5px;color:var(--text-secondary);font-weight:700;">스마트폰 접속 주소</div>
+              <div class="connect-url" id="mobileUrlText">${esc(mobileUrl)}</div>
+            </div>
+            <button class="btn btn-primary btn-sm" data-action="copy-mobile-url">주소 복사</button>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;">
+            <strong>안드로이드 앱처럼 설치하기 (PWA)</strong><br/>
+            1. 크롬(Chrome) 브라우저로 위 주소에 접속<br/>
+            2. 우측 상단 <strong>⋮</strong> 메뉴 → <strong>홈 화면에 추가</strong> 또는 <strong>앱 설치</strong><br/>
+            3. 접속이 안 되면 PC Windows 방화벽 팝업에서 <strong>개인 네트워크 액세스 허용</strong>을 체크해 주세요.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" data-action="test-browser-alert">🔔 브라우저 알림 권한/테스트</button>
+          </div>
+        </div>
+
+        <form id="settingsForm" class="card stack">
+          <div>
+            <h3 class="card-title">🏢 대행사(공급자) 정보 및 기본 설정</h3>
+            <div class="card-sub">견적서 공급자 칸 및 광고 종료 알림 기본값으로 자동 반영됩니다.</div>
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>상호명</label>
+              <input class="input" name="agencyName" value="${esc(s.agencyName || '')}" />
+            </div>
+            <div class="form-group">
+              <label>사업자등록번호</label>
+              <input class="input" name="businessNumber" value="${esc(s.businessNumber || '')}" />
+            </div>
+            <div class="form-group">
+              <label>업태</label>
+              <input class="input" name="businessType" value="${esc(s.businessType || '서비스업')}" />
+            </div>
+            <div class="form-group">
+              <label>업종</label>
+              <input class="input" name="businessItem" value="${esc(s.businessItem || '광고대행')}" />
+            </div>
+            <div class="form-group">
+              <label>대표자명</label>
+              <input class="input" name="ceoName" value="${esc(s.ceoName || '')}" />
+            </div>
+            <div class="form-group">
+              <label>견적 담당자 표기</label>
+              <input class="input" name="managerName" value="${esc(s.managerName || '')}" placeholder="예: 강철 부장 (010-3170-0072)" />
+            </div>
+            <div class="form-group">
+              <label>TEL 전화번호</label>
+              <input class="input" name="phone" value="${esc(s.phone || '')}" />
+            </div>
+            <div class="form-group">
+              <label>FAX 팩스번호</label>
+              <input class="input" name="fax" value="${esc(s.fax || '')}" />
+            </div>
+            <div class="form-group full">
+              <label>본점 소재지 (주소)</label>
+              <input class="input" name="address" value="${esc(s.address || '')}" />
+            </div>
+            <div class="form-group">
+              <label>발신 이메일</label>
+              <input class="input" name="email" value="${esc(s.email || '')}" />
+            </div>
+            <div class="form-group">
+              <label>입금 계좌 안내</label>
+              <input class="input" name="bankAccount" value="${esc(s.bankAccount || '')}" />
+            </div>
+            <div class="form-group">
+              <label>기본 광고 종료 알림 (일 전)</label>
+              <input type="number" class="input" name="defaultAlertDays" value="${esc(s.defaultAlertDays ?? 7)}" min="1" max="60" />
+            </div>
+            <div class="form-group">
+              <label>기본 수수료율 (%)</label>
+              <input type="number" class="input" name="defaultFeeRate" value="${esc(s.defaultFeeRate ?? 10)}" min="0" max="100" />
+            </div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">설정 저장</button>
+          </div>
+        </form>
+
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">🤖 계약서 AI OCR 연동 (Gemini Vision)</h3>
+            <div class="card-sub">
+              상태: ${hasKey ? '<strong style="color:var(--emerald)">API 키 연결됨</strong>' : '<strong style="color:var(--amber)">미설정 (데모/브라우저 OCR 사용 가능)</strong>'}
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Gemini API Key (서버 data/config.json에 안전하게 저장)</label>
+            <input type="password" class="input" id="geminiKeyInput" placeholder="${hasKey ? '•••••••• (새 키 입력 시 덮어씁니다)' : 'AIza... 형식의 API 키'}" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" data-action="save-gemini-key">API 키 저장</button>
+            ${hasKey ? `<button class="btn btn-danger btn-sm" data-action="clear-gemini-key">키 삭제</button>` : ''}
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">☁️ Supabase 클라우드 · 계정</h3>
+            <div class="card-sub">
+              프로젝트: <strong>adflow-crm</strong> (서울 리전) · 상태: ${state.cloudMode && state.cloudUser
+                ? `<strong style="color:var(--emerald)">로그인됨 (${esc(state.cloudUser.email)})</strong>`
+                : `<strong style="color:var(--amber)">로컬 모드 (로그인 시 온라인 동기화)</strong>`}
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            이메일로 회원가입/로그인하면 외부 LTE/5G 스마트폰과 PC 어디서나 안전하게 내 데이터와 계약서 원본(비공개 Storage)을 공유할 수 있습니다.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${state.cloudMode && state.cloudUser ? `
+              <button class="btn btn-sm btn-soft" data-action="cloud-refresh">🔄 클라우드 새로고침</button>
+              <button class="btn btn-sm btn-danger" data-action="cloud-signout">로그아웃</button>
+            ` : `
+              <button class="btn btn-sm btn-primary" data-action="open-cloud-auth">로그인 / 회원가입</button>
+            `}
+            ${isLocalOrigin() && state.cloudMode && state.cloudUser ? `
+              <button class="btn btn-sm btn-emerald" data-action="migrate-local-to-cloud">⬆️ 로컬 데이터 → Supabase 이관</button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">📂 Google Drive 백업 & 데이터 관리</h3>
+            <div class="card-sub">내 구글 드라이브 <code>AdFlow_Backups</code> 폴더에 JSON/CSV 및 계약서 원본을 보관합니다.</div>
+          </div>
+          <div class="connect-url-box" style="padding:10px 12px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;color:var(--text-secondary);font-weight:700;">Google Drive 백업 폴더</div>
+              <div style="font-size:12.5px;font-weight:700;word-break:break-all;">AdFlow_Backups (연결됨)</div>
+            </div>
+            <a class="btn btn-sm btn-primary" href="${esc(window.AdFlowCloud?.config?.gdriveFolderUrl || '#')}" target="_blank" rel="noopener">드라이브 열기</a>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" data-action="export-json-backup">JSON 백업 다운로드</button>
+            ${!state.cloudMode ? `
+              <label class="btn btn-sm" style="cursor:pointer;">
+                JSON 백업 복원
+                <input type="file" id="importJsonInput" accept="application/json" style="display:none;" />
+              </label>
+              <button class="btn btn-danger btn-sm" data-action="reset-demo-data">샘플 데이터 초기화</button>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openAuthModal() {
+    let mode = 'login';
+    const renderBody = () => `
+      <form id="authForm" class="stack">
+        <div class="seg-toggle" style="align-self:flex-start;">
+          <button type="button" class="seg-btn ${mode === 'login' ? 'active' : ''}" data-auth-mode="login">로그인</button>
+          <button type="button" class="seg-btn ${mode === 'signup' ? 'active' : ''}" data-auth-mode="signup">회원가입</button>
+        </div>
+        <div class="form-group">
+          <label>이메일</label>
+          <input type="email" class="input" name="email" required placeholder="name@example.com" />
+        </div>
+        <div class="form-group">
+          <label>비밀번호 (6자 이상)</label>
+          <input type="password" class="input" name="password" required minlength="6" placeholder="••••••••" />
+        </div>
+        <div id="authMsg" style="font-size:12px;color:var(--rose);"></div>
+        <button type="submit" class="btn btn-primary btn-block">${mode === 'login' ? '로그인하여 클라우드 동기화' : '새 계정 만들기'}</button>
+        ${isLocalOrigin() ? `<div class="help-text" style="text-align:center;">로그인하지 않고도 로컬 모드(PC·같은 Wi-Fi)로 계속 사용할 수 있습니다.</div>` : ''}
+      </form>
+    `;
+
+    openModal({
+      title: '☁️ Supabase 클라우드 계정',
+      size: 'sm',
+      bodyHtml: renderBody(),
+      onMount: (box) => {
+        const bind = () => {
+          box.querySelectorAll('[data-auth-mode]').forEach((b) => {
+            b.onclick = () => {
+              mode = b.dataset.authMode;
+              box.querySelector('#modalBody').innerHTML = renderBody();
+              bind();
+            };
+          });
+          const form = box.querySelector('#authForm');
+          const msg = box.querySelector('#authMsg');
+          form.onsubmit = async (e) => {
+            e.preventDefault();
+            msg.style.color = 'var(--text-muted)';
+            msg.textContent = mode === 'login' ? '로그인 중…' : '계정 생성 중…';
+            const fd = new FormData(form);
+            try {
+              if (mode === 'login') {
+                await window.AdFlowCloud.signIn(fd.get('email').trim(), fd.get('password'));
+                closeModal();
+                toast('클라우드 로그인 완료!', 'success');
+                await loadAll(true);
+              } else {
+                const res = await window.AdFlowCloud.signUp(fd.get('email').trim(), fd.get('password'));
+                if (res.session) {
+                  closeModal();
+                  toast('회원가입 및 로그인 완료!', 'success');
+                  await loadAll(true);
+                } else {
+                  msg.style.color = 'var(--emerald)';
+                  msg.textContent = '인증 메일을 보냈습니다! 이메일의 확인 링크를 누른 뒤 로그인하세요.';
+                }
+              }
+            } catch (err) {
+              msg.style.color = 'var(--rose)';
+              msg.textContent = err.message || '인증 실패';
+            }
+          };
+        };
+        bind();
+      }
+    });
+  }
+
+  // ---------- Modals: Quick Add, Alerts, Mobile Connect ----------
+  function openQuickAddModal() {
+    openModal({
+      title: '새 업무 등록',
+      size: 'sm',
+      bodyHtml: `
+        <div class="quick-grid">
+          <button class="quick-tile" data-q="lead">
+            <div class="qt-icon">👤</div>
+            <div class="qt-title">예비 광고주 등록</div>
+            <div class="qt-desc">신규 영업 리드 추가</div>
+          </button>
+          <button class="quick-tile" data-q="meeting">
+            <div class="qt-icon">📝</div>
+            <div class="qt-title">미팅 진행 결과</div>
+            <div class="qt-desc">상담 내용·다음 액션 기록</div>
+          </button>
+          <button class="quick-tile" data-q="quote">
+            <div class="qt-icon">📄</div>
+            <div class="qt-title">견적서 작성</div>
+            <div class="qt-desc">매체비·수수료·VAT 자동 계산</div>
+          </button>
+          <button class="quick-tile" data-q="contract">
+            <div class="qt-icon">📸</div>
+            <div class="qt-title">계약서 OCR 등록</div>
+            <div class="qt-desc">이미지 촬영 후 자동 추출</div>
+          </button>
+          <button class="quick-tile" data-q="campaign">
+            <div class="qt-icon">📢</div>
+            <div class="qt-title">광고 집행 캠페인</div>
+            <div class="qt-desc">종료 전 D-N 알림 설정</div>
+          </button>
+          <button class="quick-tile" data-q="payment">
+            <div class="qt-icon">💰</div>
+            <div class="qt-title">수금 일정 등록</div>
+            <div class="qt-desc">입금 예정일·세금계산서</div>
+          </button>
+        </div>
+      `,
+      onMount: (box) => {
+        box.querySelectorAll('[data-q]').forEach((btn) => {
+          btn.onclick = () => {
+            closeModal();
+            const q = btn.dataset.q;
+            if (q === 'lead') openLeadModal();
+            if (q === 'meeting') openMeetingModal();
+            if (q === 'quote') openQuoteModal();
+            if (q === 'contract') navigate('contracts');
+            if (q === 'campaign') openCampaignModal();
+            if (q === 'payment') openPaymentModal();
+          };
+        });
+      }
+    });
+  }
+
+  function openAlertsModal() {
+    const alerts = computeAlerts();
+    openModal({
+      title: `알림 센터 (${alerts.length}건)`,
+      bodyHtml: alerts.length === 0
+        ? `<div class="empty-state"><strong>모든 알림을 확인했습니다!</strong>종료 임박 캠페인이나 연체 수금이 없습니다.</div>`
+        : `<div class="stack">${alerts.map((a) => `
+          <div style="border:1px solid ${a.severity === 'urgent' ? '#f3b8c0' : a.severity === 'warn' ? '#f4d392' : 'var(--border)'};background:${a.severity === 'urgent' ? '#fff7f8' : a.severity === 'warn' ? '#fffaf0' : 'var(--surface-alt)'};border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:200px;">
+              <div style="font-weight:750;font-size:13.5px;">${esc(a.title)}</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${esc(a.desc)}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-sm btn-primary" data-alert-go="${esc(a.targetView)}">이동</button>
+              <button class="btn btn-sm" data-alert-dismiss="${esc(a.key)}">확인</button>
+            </div>
+          </div>
+        `).join('')}</div>`,
+      footerHtml: `
+        <button class="btn btn-sm" id="btnRestoreAlerts">숨긴 알림 초기화</button>
+        <button class="btn btn-sm btn-soft" id="btnEnablePush">브라우저 알림 허용/테스트</button>
+        <button class="btn btn-sm" id="btnCloseAlerts">닫기</button>
+      `,
+      onMount: (box) => {
+        box.querySelectorAll('[data-alert-go]').forEach((b) => {
+          b.onclick = () => { closeModal(); navigate(b.dataset.alertGo); };
+        });
+        box.querySelectorAll('[data-alert-dismiss]').forEach((b) => {
+          b.onclick = async () => {
+            const resp = await api('/api/dismissed-alerts', {
+              method: 'POST',
+              body: JSON.stringify({ alertKey: b.dataset.alertDismiss })
+            });
+            state.db.dismissedAlerts = resp.dismissedAlerts;
+            updateBadges();
+            openAlertsModal();
+          };
+        });
+        box.querySelector('#btnRestoreAlerts').onclick = async () => {
+          await api('/api/dismissed-alerts', { method: 'POST', body: JSON.stringify({ clear: true }) });
+          state.db.dismissedAlerts = [];
+          updateBadges();
+          openAlertsModal();
+        };
+        box.querySelector('#btnEnablePush').onclick = () => triggerBrowserNotificationTest();
+        box.querySelector('#btnCloseAlerts').onclick = closeModal;
+      }
+    });
+  }
+
+  function triggerBrowserNotificationTest() {
+    if (!canUseNotifications()) {
+      toast('현재 환경(모바일 HTTP 등)에서는 브라우저 OS 알림 대신 앱 내 알림 배지·배너가 동작합니다.', 'warn');
+      return;
+    }
+    const fire = () => {
+      const cnt = computeAlerts().length;
+      new Notification('AdFlow 알림 테스트', {
+        body: cnt > 0 ? `현재 확인이 필요한 알림이 ${cnt}건 있습니다.` : '광고 집행 종료 D-N 알림이 정상 연결되었습니다!',
+        icon: './icon-192.png'
+      });
+      toast('브라우저 알림을 발송했습니다.', 'success');
+    };
+    if (Notification.permission === 'granted') {
+      fire();
+    } else {
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') fire();
+        else toast('알림 권한이 거부되었습니다.', 'warn');
+      });
+    }
+  }
+
+  function openMobileConnectModal() {
+    const mobileUrl = state.serverInfo?.mobileUrl || window.location.origin;
+    openModal({
+      title: '스마트폰으로 접속하기',
+      size: 'sm',
+      bodyHtml: `
+        <div class="stack">
+          <p style="margin:0;font-size:13px;color:var(--text-secondary);">PC와 <strong>같은 Wi-Fi</strong>에 연결된 안드로이드 스마트폰 브라우저에 아래 주소를 입력해 접속하세요.</p>
+          <div class="connect-url-box">
+            <div class="connect-url">${esc(mobileUrl)}</div>
+            <button class="btn btn-primary btn-sm" id="btnModalCopyUrl">복사</button>
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);line-height:1.6;">
+            · PC와 스마트폰이 동일한 데이터를 실시간 공유합니다.<br/>
+            · 크롬 메뉴(⋮) → <strong>홈 화면에 추가</strong>로 앱처럼 실행하세요.<br/>
+            · 계약서 사진 촬영 버튼으로 바로 OCR 등록 테스트가 가능합니다.
+          </div>
+        </div>
+      `,
+      onMount: (box) => {
+        box.querySelector('#btnModalCopyUrl').onclick = () => copyText(mobileUrl, '접속 주소를 복사했습니다.');
+      }
+    });
+  }
+
+  function copyText(text, successMsg = '복사되었습니다.') {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(() => toast(successMsg, 'success')).catch(() => fallbackCopy(text, successMsg));
+    } else {
+      fallbackCopy(text, successMsg);
+    }
+  }
+
+  function fallbackCopy(text, successMsg) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast(successMsg, 'success'); }
+    catch { toast('복사하지 못했습니다.', 'error'); }
+    ta.remove();
+  }
+
+  // ---------- Modals: Leads & Meetings ----------
+  function openLeadModal(lead = null) {
+    const isEdit = Boolean(lead);
+    const data = lead || { stage: 'new', channels: [], paymentMethod: '세금계산서', paymentType: '일시불', installmentMonths: 0, installmentDay: 0, nextActionDate: addDays(todayStr(), 2), owner: state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : '' };
+    const linked = isEdit ? getLeadLinkedSummary(data) : null;
+    openModal({
+      title: isEdit ? '광고주 정보 수정' : '새 예비 광고주 등록',
+      size: 'lg',
+      bodyHtml: `
+        <form id="leadForm" class="form-grid">
+          <div class="form-group">
+            <label>상호명 *</label>
+            <input class="input" name="company" required value="${esc(data.company || '')}" />
+          </div>
+          <div class="form-group">
+            <label>업종</label>
+            <input class="input" name="industry" value="${esc(data.industry || '')}" placeholder="예: 뷰티, F&B, 병의원" />
+          </div>
+          <div class="form-group">
+            <label>담당자 / 직함</label>
+            <input class="input" name="contactName" value="${esc(data.contactName || '')}" />
+          </div>
+          <div class="form-group">
+            <label>진행 단계</label>
+            <select class="select" name="stage">
+              ${Object.entries(STAGE_MAP).map(([k, v]) => `<option value="${k}" ${data.stage === k ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>연락처</label>
+            <input class="input" name="phone" value="${esc(data.phone || '')}" />
+          </div>
+          <div class="form-group">
+            <label>이메일</label>
+            <input class="input" name="email" value="${esc(data.email || '')}" />
+          </div>
+          <div class="form-group">
+            <label>사업자등록번호</label>
+            <input class="input" name="businessNumber" value="${esc(data.businessNumber || '')}" />
+          </div>
+          <div class="form-group">
+            <label>유입 경로</label>
+            <input class="input" name="source" value="${esc(data.source || '')}" placeholder="지인 소개, 홈페이지, DM 등" />
+          </div>
+          <div class="form-group">
+            <label>계약 매체 (쉼표 구분)</label>
+            <input class="input" name="channels" value="${esc((linked?.channels?.length ? linked.channels : (data.channels || [])).join(', '))}" placeholder="타운보드, 메타 광고, 네이버 검색광고" />
+          </div>
+          <div class="form-group">
+            <label>담당 AE</label>
+            <input class="input" name="owner" value="${esc(data.owner || '')}" />
+          </div>
+          <div class="form-group">
+            <label>광고 시작일</label>
+            <input type="date" class="input" name="adStartDate" value="${esc(data.adStartDate || linked?.startDate || '')}" />
+          </div>
+          <div class="form-group">
+            <label>광고 종료일</label>
+            <input type="date" class="input" name="adEndDate" value="${esc(data.adEndDate || linked?.endDate || '')}" />
+          </div>
+          <div class="form-group">
+            <label>월광고비 (원)</label>
+            <input type="number" class="input" name="monthlyBudget" value="${esc(data.monthlyBudget || data.expectedBudget || linked?.monthlyBudget || 0)}" />
+          </div>
+          <div class="form-group">
+            <label>총광고비 (원)</label>
+            <input type="number" class="input" name="totalBudget" value="${esc(data.totalBudget || linked?.totalBudget || 0)}" />
+          </div>
+          <div class="form-group">
+            <label>결제 방식</label>
+            <select class="select" name="paymentMethod">
+              <option value="세금계산서" ${(data.paymentMethod || linked?.paymentMethod || '세금계산서') === '세금계산서' ? 'selected' : ''}>세금계산서</option>
+              <option value="카드 결제" ${(data.paymentMethod || linked?.paymentMethod) === '카드 결제' ? 'selected' : ''}>카드 결제</option>
+              <option value="기타" ${(data.paymentMethod || linked?.paymentMethod) === '기타' ? 'selected' : ''}>기타</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>결제 형태</label>
+            <select class="select" name="paymentType" id="leadPayType">
+              <option value="일시불" ${(data.paymentType || linked?.paymentType || '일시불') !== '할부' ? 'selected' : ''}>일시불</option>
+              <option value="할부" ${(data.paymentType || linked?.paymentType) === '할부' ? 'selected' : ''}>할부</option>
+            </select>
+          </div>
+          <div class="form-group full ${(data.paymentType || linked?.paymentType) === '할부' ? '' : 'hidden'}" id="leadInstWrap">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>할부 개월 수</label>
+                <input type="number" class="input" name="installmentMonths" min="2" max="36" value="${esc(data.installmentMonths || linked?.installmentMonths || 3)}" />
+              </div>
+              <div class="form-group">
+                <label>매월 결제일 (D일)</label>
+                <input type="number" class="input" name="installmentDay" min="1" max="31" value="${esc(data.installmentDay || linked?.installmentDay || 15)}" />
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>결제 기간 (수금탭 자동 연동)</label>
+            <input class="input" name="paymentPeriod" value="${esc(data.paymentPeriod || linked?.paymentPeriod || '')}" placeholder="예: 2026-12-01 ~ 2027-02-28" />
+          </div>
+          <div class="form-group">
+            <label>다음 액션 예정일</label>
+            <input type="date" class="input" name="nextActionDate" value="${esc(data.nextActionDate || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>메모</label>
+            <textarea class="textarea" name="notes">${esc(data.notes || '')}</textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        const pt = box.querySelector('#leadPayType');
+        const iw = box.querySelector('#leadInstWrap');
+        pt.onchange = () => iw.classList.toggle('hidden', pt.value !== '할부');
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#leadForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const monthlyBudget = toNum(fd.get('monthlyBudget'));
+          const paymentType = fd.get('paymentType');
+          const item = {
+            ...data,
+            id: data.id || uid('lead'),
+            company: fd.get('company').trim(),
+            industry: fd.get('industry').trim(),
+            contactName: fd.get('contactName').trim(),
+            stage: fd.get('stage'),
+            phone: fd.get('phone').trim(),
+            email: fd.get('email').trim(),
+            businessNumber: fd.get('businessNumber').trim(),
+            expectedBudget: monthlyBudget,
+            monthlyBudget,
+            totalBudget: toNum(fd.get('totalBudget')),
+            adStartDate: fd.get('adStartDate') || '',
+            adEndDate: fd.get('adEndDate') || '',
+            paymentMethod: fd.get('paymentMethod') || '세금계산서',
+            paymentType,
+            installmentMonths: paymentType === '할부' ? Math.max(2, toNum(fd.get('installmentMonths')) || 3) : 0,
+            installmentDay: paymentType === '할부' ? Math.max(1, Math.min(31, toNum(fd.get('installmentDay')) || 15)) : 0,
+            paymentPeriod: (fd.get('paymentPeriod') || '').trim(),
+            source: fd.get('source').trim(),
+            owner: fd.get('owner').trim(),
+            nextActionDate: fd.get('nextActionDate'),
+            channels: fd.get('channels').split(',').map((s) => s.trim()).filter(Boolean),
+            notes: fd.get('notes').trim(),
+            createdAt: data.createdAt || new Date().toISOString()
+          };
+          await saveEntity('leads', item);
+          closeModal();
+          toast(isEdit ? '광고주 정보를 수정했습니다.' : '예비 광고주를 등록했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  function openMeetingModal(preselectedLeadId = '') {
+    const leads = state.db.leads || [];
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    openModal({
+      title: '미팅 진행 결과 기록',
+      bodyHtml: `
+        <form id="mtgForm" class="form-grid">
+          <div class="form-group full">
+            <label>광고주 선택 *</label>
+            <select class="select" name="leadId" required>
+              <option value="">-- 광고주를 선택하세요 --</option>
+              ${leads.map((l) => `<option value="${esc(l.id)}" ${l.id === preselectedLeadId ? 'selected' : ''}>${esc(l.company)} (${esc(l.contactName || '담당자 미지정')})</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>미팅 일시</label>
+            <input class="input" name="date" value="${todayStr()} ${nowTime}" />
+          </div>
+          <div class="form-group">
+            <label>미팅 유형</label>
+            <select class="select" name="type">
+              <option>대면</option><option>화상</option><option>전화</option><option>방문</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>미팅 결과</label>
+            <select class="select" name="outcome">
+              <option>긍정</option><option>견적요청</option><option>추가제안</option><option>보류</option><option>실주</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>다음 액션 예정일</label>
+            <input type="date" class="input" name="nextActionDate" value="${addDays(todayStr(), 2)}" />
+          </div>
+          <div class="form-group full">
+            <label>참석자</label>
+            <input class="input" name="attendees" placeholder="예: 박지연 팀장, 김민수 AE" />
+          </div>
+          <div class="form-group full">
+            <label>미팅 핵심 내용 및 광고주 피드백 *</label>
+            <textarea class="textarea" name="summary" required placeholder="예산 범위, 희망 매체, KPI, 우려 사항 등을 기록하세요."></textarea>
+          </div>
+          <div class="form-group full">
+            <label>다음 액션 (후속 업무)</label>
+            <input class="input" name="nextStep" placeholder="예: 매체 믹스 제안서 및 견적서 발송" />
+          </div>
+          <div class="form-group full">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" name="updateLeadStage" checked /> 미팅 결과에 따라 광고주 단계 자동 업데이트
+            </label>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#mtgForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const lead = leads.find((l) => l.id === fd.get('leadId'));
+          const outcome = fd.get('outcome');
+          const nextActionDate = fd.get('nextActionDate');
+          const mtg = {
+            id: uid('mtg'),
+            leadId: fd.get('leadId'),
+            company: lead?.company || '',
+            date: fd.get('date'),
+            type: fd.get('type'),
+            outcome,
+            attendees: fd.get('attendees'),
+            summary: fd.get('summary').trim(),
+            nextStep: fd.get('nextStep').trim(),
+            nextActionDate
+          };
+          await saveEntity('meetings', mtg);
+          if (lead && fd.get('updateLeadStage')) {
+            let newStage = lead.stage;
+            if (lead.stage === 'new') newStage = 'meeting';
+            if (outcome === '실주') newStage = 'lost';
+            if (outcome === '견적요청' && lead.stage !== 'contracted') newStage = 'meeting';
+            await saveEntity('leads', { ...lead, stage: newStage, nextActionDate: nextActionDate || lead.nextActionDate });
+          }
+          closeModal();
+          toast('미팅 결과를 기록했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  function openLeadMeetingsModal(leadId) {
+    const lead = (state.db.leads || []).find((l) => l.id === leadId);
+    if (!lead) return;
+    const mtgs = (state.db.meetings || []).filter((m) => m.leadId === leadId).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    openModal({
+      title: `${lead.company} 미팅 기록 (${mtgs.length}건)`,
+      bodyHtml: mtgs.length === 0
+        ? `<div class="empty-state">아직 기록된 미팅이 없습니다.</div>`
+        : `<div class="timeline">${mtgs.map((m) => `
+          <div class="timeline-item">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>${esc(m.date)} · ${esc(m.type || '미팅')}</strong>
+              <span class="badge badge-purple">${esc(m.outcome || '')}</span>
+            </div>
+            <div style="font-size:13px;margin:6px 0;">${esc(m.summary)}</div>
+            <div style="font-size:12px;color:var(--text-muted);">다음 액션: ${esc(m.nextStep || '-')} (${esc(m.nextActionDate || '-')}) · 참석: ${esc(m.attendees || '-')}</div>
+          </div>
+        `).join('')}</div>`,
+      footerHtml: `
+        <button class="btn" id="mQuote">견적서 작성</button>
+        <button class="btn btn-primary" id="mAddMtg">+ 미팅 기록 추가</button>
+      `,
+      onMount: (box) => {
+        box.querySelector('#mAddMtg').onclick = () => { closeModal(); openMeetingModal(leadId); };
+        box.querySelector('#mQuote').onclick = () => { closeModal(); openQuoteModal(null, lead); };
+      }
+    });
+  }
+
+  // ---------- Modals: Quotes (루미노미디어 견적서 / OFFER 양식) ----------
+  function nextQuoteNumber() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const prefix = `${y}-${mm}${dd}`;
+    const sameDay = (state.db.quotes || []).filter((q) => String(q.quoteNumber || '').startsWith(prefix)).length;
+    return `${prefix}${sameDay + 1}`;
+  }
+
+  function formatKoreanDate(isoDate) {
+    if (!isoDate) return '';
+    const m = String(isoDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return isoDate;
+    return `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일`;
+  }
+
+  function numberToKoreanWon(num) {
+    const n = Math.round(Number(num) || 0);
+    if (n === 0) return '영';
+    const digits = ['', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+    const small = ['', '십', '백', '천'];
+    const big = ['', '만', '억', '조'];
+    let out = '';
+    let groupIdx = 0;
+    let rem = Math.abs(n);
+    while (rem > 0) {
+      const part = rem % 10000;
+      if (part > 0) {
+        let pStr = '';
+        let p = part;
+        for (let i = 0; i < 4 && p > 0; i++) {
+          const d = p % 10;
+          if (d > 0) {
+            // Standard Korean style (일백/일십 omitted cleanly)
+            const dg = (d === 1 && i > 0) ? '' : digits[d];
+            pStr = dg + small[i] + pStr;
+          }
+          p = Math.floor(p / 10);
+        }
+        out = pStr + big[groupIdx] + out;
+      }
+      rem = Math.floor(rem / 10000);
+      groupIdx++;
+    }
+    return (n < 0 ? '마이너스 ' : '') + out;
+  }
+
+  function calcPressFeeBreakdown(totalVatIncluded, pressFeePct = 10) {
+    const total = Math.round(toNum(totalVatIncluded));
+    const rate = toNum(pressFeePct) / 100;
+    // Excel exact formula:
+    // O19 (공급가) = total / (1.1 * (1 + rate))
+    // O20 (부가세) = O19 * 0.1
+    // O21 (언론재단 수수료) = (O19 + O20) * rate
+    const supply = Math.round(total / (1.1 * (1 + rate)));
+    const vat = Math.round(supply * 0.1);
+    const fee = total - supply - vat;
+    return { supply, vat, fee, total };
+  }
+
+  function openQuoteModal(existing = null, fromLead = null) {
+    const s = state.db.settings || {};
+    const defaultNotes = [
+      '* 컨텐츠 제공시 영상 편집 무료',
+      '* 언론재단 수수료(10%) 포함 진행',
+      `* 송출기간 : ${addDays(todayStr(), 4).slice(2).replace(/-/g, '/')} ~ ${addDays(todayStr(), 17).slice(2).replace(/-/g, '/')} (14일간)`,
+      '* 계약 기간중 소재 교체 가능',
+      '* 아파트 리스트 별첨',
+      '* 1일 100회 이상 송출',
+      '* 추가할인 적용으로 대외비 요청드립니다.'
+    ].join('\n');
+
+    const normalizeItem = (it) => ({
+      branch: it.branch || '',
+      name: it.name || '',
+      spec: it.spec || '',
+      period: it.period || '',
+      unitPrice: it.unitPrice ?? '',
+      amount: toNum(it.amount !== undefined ? it.amount : (toNum(it.qty || 1) * toNum(it.unitPrice || 0))),
+      note: it.note || it.category || ''
+    });
+
+    const q = existing ? {
+      ...JSON.parse(JSON.stringify(existing)),
+      items: (existing.items || []).map(normalizeItem)
+    } : {
+      id: uid('qt'),
+      quoteNumber: nextQuoteNumber(),
+      leadId: fromLead?.id || '',
+      company: fromLead?.company || '',
+      contactName: fromLead?.contactName || '',
+      contactEmail: fromLead?.email || '',
+      contactPhone: fromLead?.phone || '',
+      contactFax: '',
+      quoteSubtitle: '단가 견적',
+      title: fromLead ? `${fromLead.company} 엘리베이터 광고 견적` : '타운보드 엘리베이터 15초 광고 견적',
+      issueDate: todayStr(),
+      validUntil: addDays(todayStr(), 14),
+      adPeriod: `${addDays(todayStr(), 4)} ~ ${addDays(todayStr(), 17)} (14일간)`,
+      paymentTerms: 'VAT 포함 / 재단 수수료 포함',
+      status: 'draft',
+      vatIncluded: true,
+      discount: 0,
+      items: [
+        { branch: '춘천시', name: '타운보드', spec: '594', period: '14일', unitPrice: '2번 시트 참조', amount: 1652893, note: '15초 기준' },
+        { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 165289, note: '부가세 10%' },
+        { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 181818, note: '언론재단 수수료 10%' }
+      ],
+      apartmentListText: '',
+      notes: defaultNotes
+    };
+
+    const renderItemsHtml = () => q.items.map((it, idx) => `
+      <tr data-row="${idx}">
+        <td style="width:90px;"><input class="input" data-f="branch" value="${esc(it.branch || '')}" placeholder="춘천시" /></td>
+        <td style="width:105px;"><input class="input" data-f="name" value="${esc(it.name || '')}" placeholder="타운보드" /></td>
+        <td style="width:68px;"><input class="input" data-f="spec" value="${esc(it.spec || '')}" placeholder="594" /></td>
+        <td style="width:68px;"><input class="input" data-f="period" value="${esc(it.period || '')}" placeholder="14일" /></td>
+        <td style="width:110px;"><input class="input" data-f="unitPrice" value="${esc(it.unitPrice ?? '')}" placeholder="단가/참조" /></td>
+        <td style="width:115px;"><input type="number" class="input num" data-f="amount" value="${esc(toNum(it.amount))}" /></td>
+        <td><input class="input" data-f="note" value="${esc(it.note || '')}" placeholder="15초 기준" /></td>
+        <td style="width:34px;text-align:center;"><button type="button" class="btn btn-sm btn-danger" data-del-row="${idx}">✕</button></td>
+      </tr>
+    `).join('');
+
+    const calcTotal = () => q.items.reduce((sum, it) => sum + toNum(it.amount), 0);
+
+    openModal({
+      title: existing ? `견적서 수정 (${q.quoteNumber})` : '새 견적서 작성 (루미노미디어 OFFER 양식)',
+      size: 'lg',
+      bodyHtml: `
+        <form id="quoteForm" class="stack">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>견적일자 / OFFER DATE</label>
+              <input type="date" class="input" name="issueDate" value="${esc(q.issueDate)}" />
+            </div>
+            <div class="form-group">
+              <label>견적발행번호 / OFFER NO.</label>
+              <input class="input" name="quoteNumber" value="${esc(q.quoteNumber)}" />
+            </div>
+            <div class="form-group">
+              <label>광고주 불러오기 (선택)</label>
+              <select class="select" id="qtLeadSelect">
+                <option value="">직접 입력</option>
+                ${(state.db.leads || []).map((l) => `<option value="${esc(l.id)}" ${l.id === q.leadId ? 'selected' : ''}>${esc(l.company)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>구분 문구</label>
+              <input class="input" name="quoteSubtitle" value="${esc(q.quoteSubtitle || '단가 견적')}" placeholder="단가 견적" />
+            </div>
+            <div class="form-group">
+              <label>수신 업체명 (귀 중) *</label>
+              <input class="input" name="company" required value="${esc(q.company)}" placeholder="예: 춘천문화재단" />
+            </div>
+            <div class="form-group">
+              <label>담당자</label>
+              <input class="input" name="contactName" value="${esc(q.contactName)}" placeholder="예: 남세은 주임님" />
+            </div>
+            <div class="form-group">
+              <label>TEL 전화번호</label>
+              <input class="input" name="contactPhone" value="${esc(q.contactPhone)}" />
+            </div>
+            <div class="form-group">
+              <label>FAX 팩스번호</label>
+              <input class="input" name="contactFax" value="${esc(q.contactFax || '')}" />
+            </div>
+            <div class="form-group">
+              <label>수신 이메일 (발송용)</label>
+              <input type="email" class="input" name="contactEmail" value="${esc(q.contactEmail)}" placeholder="client@company.kr" />
+            </div>
+            <div class="form-group">
+              <label>견적 제목 (내부 관리·메일 제목)</label>
+              <input class="input" name="title" required value="${esc(q.title)}" />
+            </div>
+            <div class="form-group">
+              <label>송출 / 집행 기간</label>
+              <input class="input" name="adPeriod" value="${esc(q.adPeriod || '')}" placeholder="26/12/07 ~ 26/12/20 (14일간)" />
+            </div>
+            <div class="form-group">
+              <label>결제/포함 안내 (우측 하단 표기)</label>
+              <input class="input" name="paymentTerms" value="${esc(q.paymentTerms || 'VAT 포함 / 재단 수수료 포함')}" />
+            </div>
+          </div>
+
+          <!-- 총액 역산 계산기 -->
+          <div class="pay-opt-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:12.5px;color:var(--primary);">🧮 최종 견적 총액 역산 계산기 (공급가 + 부가세 10% + 언론재단 수수료)</strong>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <input type="number" class="input" id="revTotalInp" value="${esc(calcTotal() || 2000000)}" style="width:130px;padding:5px 8px;" placeholder="최종 총액" />
+                <span style="font-size:12px;">원 · 수수료</span>
+                <input type="number" class="input" id="revFeePctInp" value="10" style="width:60px;padding:5px 6px;" min="0" max="50" />
+                <span style="font-size:12px;">%</span>
+                <button type="button" class="btn btn-sm btn-primary" id="btnRevCalc">역산 적용</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+              <strong style="font-size:13px;">홍보비용 항목 (지점 | 매체명 | 규격 | 기간 | 단가 | 합계 | 비고)</strong>
+              <button type="button" class="btn btn-sm" id="btnAddQtRow">+ 행 추가</button>
+            </div>
+            <div class="table-wrap">
+              <table class="quote-items-table" style="min-width:700px;">
+                <thead><tr><th>지점</th><th>매체명</th><th>규격</th><th>기간(월)</th><th>단가</th><th class="num">합계</th><th>비고</th><th></th></tr></thead>
+                <tbody id="qtItemsBody">${renderItemsHtml()}</tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="quote-summary-box" id="qtSumBox"></div>
+
+          <div class="form-group">
+            <label>비고사항 (견적서 하단 박스)</label>
+            <textarea class="textarea" name="notes" style="min-height:115px;">${esc(q.notes || '')}</textarea>
+          </div>
+
+          <div class="form-group">
+            <label>별첨 엘리베이터/아파트 리스트 (선택 · 엑셀에서 복사해 붙여넣으면 인쇄 시 2페이지로 자동 첨부)</label>
+            <textarea class="textarea" name="apartmentListText" style="min-height:76px;font-family:ui-monospace,monospace;font-size:11.5px;" placeholder="구분&#9;단지수&#9;아파트명&#9;설치대수&#9;세대수&#9;15초 단가&#9;월 광고비">${esc(q.apartmentListText || '')}</textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-soft" id="mSavePreview">저장 후 미리보기·메일발송</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        const body = box.querySelector('#qtItemsBody');
+        const sumBox = box.querySelector('#qtSumBox');
+
+        const refreshSum = () => {
+          const total = calcTotal();
+          sumBox.innerHTML = `
+            <div class="sum-row total">
+              <span>견적금액 / OFFER PRICE (VAT포함)</span>
+              <span style="color:var(--primary)">${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')})*</span>
+            </div>
+          `;
+        };
+
+        const bindRows = () => {
+          body.querySelectorAll('tr').forEach((tr) => {
+            const idx = Number(tr.dataset.row);
+            tr.querySelectorAll('[data-f]').forEach((inp) => {
+              inp.oninput = () => {
+                const f = inp.dataset.f;
+                q.items[idx][f] = f === 'amount' ? toNum(inp.value) : inp.value;
+                refreshSum();
+              };
+            });
+            tr.querySelector('[data-del-row]').onclick = () => {
+              q.items.splice(idx, 1);
+              body.innerHTML = renderItemsHtml();
+              bindRows();
+              refreshSum();
+            };
+          });
+        };
+
+        box.querySelector('#qtLeadSelect').onchange = (e) => {
+          const lead = (state.db.leads || []).find((l) => l.id === e.target.value);
+          if (!lead) return;
+          q.leadId = lead.id;
+          const form = box.querySelector('#quoteForm');
+          form.company.value = lead.company;
+          form.contactName.value = lead.contactName || '';
+          form.contactEmail.value = lead.email || '';
+          form.contactPhone.value = lead.phone || '';
+          form.title.value = `${lead.company} 엘리베이터 광고 견적`;
+        };
+
+        box.querySelector('#btnAddQtRow').onclick = () => {
+          q.items.push({ branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 0, note: '' });
+          body.innerHTML = renderItemsHtml();
+          bindRows();
+          refreshSum();
+        };
+
+        box.querySelector('#btnRevCalc').onclick = () => {
+          const total = toNum(box.querySelector('#revTotalInp').value);
+          const feePct = toNum(box.querySelector('#revFeePctInp').value);
+          if (total <= 0) { toast('총액을 입력해 주세요.', 'warn'); return; }
+          const b = calcPressFeeBreakdown(total, feePct);
+          const first = q.items[0] || { branch: '', name: '타운보드', spec: '', period: '14일', unitPrice: '2번 시트 참조', note: '15초 기준' };
+          q.items = [
+            { ...first, amount: b.supply, note: first.note || '15초 기준' },
+            { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: b.vat, note: '부가세 10%' }
+          ];
+          if (feePct > 0) {
+            q.items.push({ branch: '', name: '', spec: '', period: '', unitPrice: '', amount: b.fee, note: `언론재단 수수료 ${feePct}%` });
+          }
+          body.innerHTML = renderItemsHtml();
+          bindRows();
+          refreshSum();
+          toast(`총액 ${won(total)} 기준 공급가·부가세·수수료(${feePct}%) 역산 완료!`, 'success');
+        };
+
+        bindRows();
+        refreshSum();
+
+        const doSave = async (openPreviewAfter) => {
+          const form = box.querySelector('#quoteForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const total = calcTotal();
+          const supply = toNum(q.items[0]?.amount) || Math.round(total / 1.1);
+          const vat = Math.round(supply * 0.1);
+          const saved = {
+            ...q,
+            quoteNumber: fd.get('quoteNumber').trim(),
+            quoteSubtitle: fd.get('quoteSubtitle').trim(),
+            company: fd.get('company').trim(),
+            contactName: fd.get('contactName').trim(),
+            contactEmail: fd.get('contactEmail').trim(),
+            contactPhone: fd.get('contactPhone').trim(),
+            contactFax: fd.get('contactFax').trim(),
+            title: fd.get('title').trim(),
+            issueDate: fd.get('issueDate'),
+            validUntil: addDays(fd.get('issueDate') || todayStr(), 14),
+            adPeriod: fd.get('adPeriod').trim(),
+            paymentTerms: fd.get('paymentTerms').trim(),
+            vatIncluded: true,
+            notes: fd.get('notes').trim(),
+            apartmentListText: (fd.get('apartmentListText') || '').trim(),
+            supplyAmount: supply,
+            vatAmount: vat,
+            totalAmount: total
+          };
+          await saveEntity('quotes', saved);
+          closeModal();
+          toast('견적서를 저장했습니다.', 'success');
+          if (openPreviewAfter) openQuotePreviewModal(saved.id);
+        };
+
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = () => doSave(false);
+        box.querySelector('#mSavePreview').onclick = () => doSave(true);
+      }
+    });
+  }
+
+  function renderApartmentListHtml(text) {
+    if (!text || !text.trim()) return '';
+    const rows = text.trim().split(/\r?\n/).map((line) => line.split(/\t|,/));
+    if (rows.length === 0) return '';
+    const header = rows[0];
+    const body = rows.slice(1);
+    return `
+      <div class="offer-page-break">
+        <div class="offer-section-bar"><span>[별첨] 엘리베이터 리스트</span><span style="font-size:11px;font-weight:500;">총 ${body.length || rows.length}행</span></div>
+        <table class="offer-table" style="font-size:10px;">
+          <thead><tr>${header.map((h) => `<th>${esc(h.trim())}</th>`).join('')}</tr></thead>
+          <tbody>
+            ${body.map((r) => `<tr>${r.map((c) => `<td>${esc(c.trim())}</td>`).join('')}</tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function buildQuoteDocHtml(q) {
+    const s = state.db.settings || {};
+    const items = (q.items || []).slice();
+    while (items.length < 6) items.push({});
+    const total = toNum(q.totalAmount);
+    const agencyName = s.agencyName || '루미노미디어';
+    const stampLabel = agencyName.slice(0, 4);
+
+    return `
+      <div class="quote-doc">
+        <div class="offer-title-wrap">
+          <div class="offer-title">견 적 서 / OFFER</div>
+        </div>
+
+        <div class="offer-grid-top">
+          <table class="offer-table">
+            <tr>
+              <th style="width:42%;">견적일자/OFFER DATE</th>
+              <td>${esc(formatKoreanDate(q.issueDate) || q.issueDate)}</td>
+            </tr>
+            <tr>
+              <th>견적발행번호/OFFER NO.</th>
+              <td><strong>${esc(q.quoteNumber)}</strong></td>
+            </tr>
+            <tr>
+              <td class="offer-client-big">${esc(q.company)}</td>
+              <td style="text-align:center;font-weight:800;font-size:13px;">(귀 중)</td>
+            </tr>
+            <tr>
+              <td colspan="2" style="text-align:center;background:#fafbfe;font-weight:700;padding:6px;">${esc(q.quoteSubtitle || '단가 견적')}</td>
+            </tr>
+            <tr>
+              <th>담당자</th>
+              <td>${esc(q.contactName || '-')}</td>
+            </tr>
+            <tr>
+              <th>TEL 전 화 번 호</th>
+              <td>${esc(q.contactPhone || '')}</td>
+            </tr>
+            <tr>
+              <th>FAX 팩 스 번 호</th>
+              <td>${esc(q.contactFax || '')}</td>
+            </tr>
+          </table>
+
+          <table class="offer-table">
+            <tr>
+              <td rowspan="8" class="offer-vert-label">공<br/>급<br/>자</td>
+              <th style="width:32%;">상 호</th>
+              <td><strong>${esc(agencyName)}</strong><span class="offer-stamp">${esc(stampLabel)}<br/>직인</span></td>
+            </tr>
+            <tr>
+              <th>사업자번호</th>
+              <td>${esc(s.businessNumber || '688-25-02102')}</td>
+            </tr>
+            <tr>
+              <th>업 태</th>
+              <td>${esc(s.businessType || '서비스업')}</td>
+            </tr>
+            <tr>
+              <th>업 종</th>
+              <td>${esc(s.businessItem || '광고대행')}</td>
+            </tr>
+            <tr>
+              <th>본 점 소 재 지</th>
+              <td>${esc(s.address || '서울시 도봉구 도봉로 152가길 54, 3층')}</td>
+            </tr>
+            <tr>
+              <th>TEL 전화번호</th>
+              <td>${esc(s.phone || '1566-5872 / 010-3170-0072')}</td>
+            </tr>
+            <tr>
+              <th>FAX 팩스번호</th>
+              <td>${esc(s.fax || '')}</td>
+            </tr>
+            <tr>
+              <th>견 적 담 당 자</th>
+              <td>${esc(s.managerName || '강철 부장 (010-3170-0072)')}</td>
+            </tr>
+          </table>
+        </div>
+
+        <table class="offer-price-bar">
+          <tr>
+            <th>견적금액 / OFFER PRICE</th>
+            <td>${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')})*</td>
+            <td class="offer-price-vat">VAT포함</td>
+          </tr>
+        </table>
+        <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || '재단 수수료 포함')}</div>
+
+        <div class="offer-section-bar">
+          <span>홍보비용</span>
+          <span style="font-size:11px;font-weight:700;">(VAT 포함)</span>
+        </div>
+        <table class="offer-table">
+          <thead>
+            <tr>
+              <th style="width:11%;">지점</th>
+              <th style="width:15%;">매체명</th>
+              <th style="width:9%;">규격</th>
+              <th style="width:9%;">기간(월)</th>
+              <th style="width:16%;">단가</th>
+              <th style="width:17%;">합계</th>
+              <th style="width:23%;">비고</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items.map((it) => {
+              const amt = toNum(it.amount !== undefined ? it.amount : (toNum(it.qty || 1) * toNum(it.unitPrice || 0)));
+              const up = it.unitPrice !== undefined && it.unitPrice !== '' && !isNaN(Number(it.unitPrice))
+                ? Number(it.unitPrice).toLocaleString('ko-KR')
+                : esc(it.unitPrice || '');
+              return `
+                <tr style="height:28px;">
+                  <td style="text-align:center;">${esc(it.branch || '')}</td>
+                  <td style="text-align:center;">${esc(it.name || '')}</td>
+                  <td style="text-align:center;">${esc(it.spec || '')}</td>
+                  <td style="text-align:center;">${esc(it.period || '')}</td>
+                  <td style="text-align:center;">${up}</td>
+                  <td class="num">${amt > 0 ? amt.toLocaleString('ko-KR') + ' *' : ''}</td>
+                  <td style="text-align:center;">${esc(it.note || it.category || '')}</td>
+                </tr>
+              `;
+            }).join('')}
+            <tr style="background:#f2f4f8;font-weight:900;">
+              <td colspan="5" style="text-align:center;letter-spacing:0.3em;">합 계</td>
+              <td class="num">${total.toLocaleString('ko-KR')} *</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="offer-notes-box">
+          <div class="offer-notes-title">비고사항</div>
+          <div>${esc(q.notes || '')}</div>
+        </div>
+        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(s.email || 'rtg4498@hanmail.net')} | ${esc(agencyName)}</div>
+        ${renderApartmentListHtml(q.apartmentListText)}
+      </div>
+    `;
+  }
+
+  function buildQuoteShareText(q) {
+    const s = state.db.settings || {};
+    const agencyName = s.agencyName || '루미노미디어';
+    const total = toNum(q.totalAmount);
+    return [
+      `안녕하세요, ${agencyName} ${s.managerName || '강철 부장'}입니다.`,
+      `요청하신 견적서를 아래와 같이 송부드립니다.`,
+      '',
+      `■ 견 적 서 / OFFER (${q.quoteNumber})`,
+      `• 수신: ${q.company} ${q.contactName || ''} 귀중`,
+      `• 견적일자: ${formatKoreanDate(q.issueDate) || q.issueDate}`,
+      `• 견적제목: ${q.title}`,
+      `• 견적금액: ${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')}) [VAT포함]`,
+      q.adPeriod ? `• 송출기간: ${q.adPeriod}` : '',
+      '',
+      '■ 세부 내역',
+      ...(q.items || []).map((it) => {
+        const amt = toNum(it.amount !== undefined ? it.amount : (toNum(it.qty || 1) * toNum(it.unitPrice || 0)));
+        const head = [it.branch, it.name, it.spec, it.period].filter(Boolean).join(' / ');
+        return `· ${head || it.note || '항목'}: ${amt.toLocaleString('ko-KR')}원 ${it.note ? '(' + it.note + ')' : ''}`;
+      }),
+      '',
+      q.notes ? `■ 비고사항\n${q.notes}` : '',
+      '',
+      `${agencyName} | 사업자번호 ${s.businessNumber || '688-25-02102'}`,
+      `주소: ${s.address || '서울시 도봉구 도봉로 152가길 54, 3층'}`,
+      `연락처: ${s.phone || '1566-5872 / 010-3170-0072'} | 이메일: ${s.email || 'rtg4498@hanmail.net'}`
+    ].filter((v) => v !== undefined && v !== null).join('\n');
+  }
+
+  function openQuotePreviewModal(quoteId) {
+    const q = (state.db.quotes || []).find((x) => x.id === quoteId);
+    if (!q) return;
+    openModal({
+      title: `견적서 미리보기 · 발송 (${q.quoteNumber})`,
+      size: 'lg',
+      bodyHtml: buildQuoteDocHtml(q),
+      footerHtml: `
+        <button class="btn btn-sm" id="btnQtPrint">🖨️ 인쇄 / PDF 저장</button>
+        <button class="btn btn-sm" id="btnQtCopyMail">📋 메일 본문 복사</button>
+        <button class="btn btn-sm" id="btnQtShare">📱 카톡·문자 공유</button>
+        <button class="btn btn-sm btn-primary" id="btnQtMail">✉️ 이메일 발송</button>
+        <button class="btn btn-sm btn-emerald" id="btnQtApprove">계약 전환</button>
+      `,
+      onMount: (box) => {
+        box.querySelector('#btnQtPrint').onclick = () => {
+          document.getElementById('printRoot').innerHTML = buildQuoteDocHtml(q);
+          window.print();
+        };
+        box.querySelector('#btnQtCopyMail').onclick = () => {
+          copyText(buildQuoteShareText(q), '메일 본문을 복사했습니다! 한메일/지메일에 붙여넣고 PDF 첨부해 발송하세요.');
+        };
+        box.querySelector('#btnQtShare').onclick = async () => {
+          const text = buildQuoteShareText(q);
+          if (navigator.share) {
+            try {
+              await navigator.share({ title: `${q.company} 견적서 (${q.quoteNumber})`, text });
+              await markQuoteSent(q);
+              return;
+            } catch { /* user canceled */ }
+          }
+          copyText(text, '견적서 발송 문구를 복사했습니다. 카톡/문자에 붙여넣으세요!');
+        };
+        box.querySelector('#btnQtMail').onclick = async () => {
+          const agencyName = state.db.settings?.agencyName || '루미노미디어';
+          const subject = encodeURIComponent(`[${agencyName}] ${q.company} ${q.title} 견적서 송부의 건 (${q.quoteNumber})`);
+          const body = encodeURIComponent(buildQuoteShareText(q));
+          const to = encodeURIComponent(q.contactEmail || '');
+          await markQuoteSent(q);
+          window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+        };
+        box.querySelector('#btnQtApprove').onclick = async () => {
+          closeModal();
+          await convertQuoteToContractDraft(q);
+        };
+      }
+    });
+  }
+
+  async function markQuoteSent(q) {
+    if (q.status === 'draft') {
+      await saveEntity('quotes', { ...q, status: 'sent', sentAt: new Date().toISOString() });
+      const lead = (state.db.leads || []).find((l) => l.id === q.leadId);
+      if (lead && (lead.stage === 'new' || lead.stage === 'meeting')) {
+        await saveEntity('leads', { ...lead, stage: 'quoted' });
+      }
+      toast('견적서 상태를 [발송 완료]로 변경했습니다.', 'success');
+    }
+  }
+
+  async function convertQuoteToContractDraft(q) {
+    await saveEntity('quotes', { ...q, status: 'approved' });
+    const periodParts = (q.adPeriod || '').split('~').map((s) => s.trim());
+    state.ocrDraft = {
+      filename: '견적서 전환',
+      sourceLabel: `견적서 ${q.quoteNumber}에서 전환됨`,
+      fields: {
+        contractNumber: `C-${new Date().getFullYear()}-${String((state.db.contracts || []).length + 1).padStart(3, '0')}`,
+        title: q.title,
+        clientCompany: q.company,
+        businessNumber: '',
+        contactName: q.contactName,
+        contactPhone: q.contactPhone,
+        contactEmail: q.contactEmail,
+        mediaChannels: ['메타 광고', '네이버 검색광고'],
+        signedDate: todayStr(),
+        startDate: /^\d{4}-\d{2}-\d{2}$/.test(periodParts[0]) ? periodParts[0] : addDays(todayStr(), 3),
+        endDate: /^\d{4}-\d{2}-\d{2}$/.test(periodParts[1]) ? periodParts[1] : addDays(todayStr(), 33),
+        supplyAmount: q.supplyAmount,
+        vatAmount: q.vatAmount,
+        totalAmount: q.totalAmount,
+        paymentTerms: q.paymentTerms,
+        paymentSchedule: [],
+        quoteId: q.id,
+        leadId: q.leadId
+      }
+    };
+    navigate('contracts');
+    toast('견적서 내용을 계약서 등록 폼으로 불러왔습니다. 계약서 이미지 첨부 후 저장하세요!', 'success');
+  }
+
+  // ---------- Contract OCR Workflow ----------
+  async function handleContractFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const dataUrl = ev.target.result;
+      state.ocrDraft = {
+        ...(state.ocrDraft || {}),
+        filename: file.name,
+        dataUrl,
+        previewUrl: dataUrl,
+        sourceLabel: '이미지 업로드 중…',
+        fields: state.ocrDraft?.fields || {}
+      };
+      render();
+      await runContractUploadAndOcr(dataUrl, file.name);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runContractUploadAndOcr(dataUrl, filename) {
+    const statusEl = document.getElementById('ocrStatusMsg');
+    const setMsg = (m) => { if (statusEl) statusEl.textContent = m; };
+
+    try {
+      setMsg('계약서 이미지를 PC 서버에 저장 중…');
+      const uploaded = await uploadImage(dataUrl, filename);
+      state.ocrDraft.uploadedUrl = uploaded.url;
+      state.ocrDraft.previewUrl = uploaded.url;
+
+      setMsg('계약서 내용 자동 추출 중…');
+      const ocrResp = await api('/api/ocr', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl })
+      });
+
+      if (ocrResp.ok && ocrResp.data) {
+        state.ocrDraft.fields = ocrResp.data;
+        state.ocrDraft.sourceLabel = `Gemini AI 추출 (${ocrResp.model || 'vision'})`;
+        toast('AI가 계약서 내용을 자동으로 추출했습니다!', 'success');
+        render();
+        return;
+      }
+
+      // Fallback: Try browser Tesseract.js OCR if available online
+      setMsg('API 키 미설정 → 브라우저 내 한글 OCR 시도 중…');
+      try {
+        const res = await window.AdFlowOCR.tryBrowserOcr(dataUrl, setMsg);
+        if (res.parsed && (res.parsed.totalAmount > 0 || res.parsed.clientCompany || res.parsed.startDate)) {
+          state.ocrDraft.fields = res.parsed;
+          state.ocrDraft.sourceLabel = '브라우저 OCR 추출 (검토 필요)';
+          toast('브라우저 OCR로 계약서 내용을 추출했습니다. 값을 확인해 주세요.', 'warn');
+        } else {
+          state.ocrDraft.sourceLabel = '이미지 저장 완료 (수동 확인)';
+          toast('이미지 저장 완료! 우측 입력란에서 내용을 확인·보정해 주세요.', 'warn');
+        }
+      } catch {
+        state.ocrDraft.sourceLabel = '이미지 저장 완료 (수동 입력 모드)';
+        toast('이미지가 저장되었습니다. AI 키가 없어 수동 확인 모드로 전환했습니다.', 'warn');
+      }
+      render();
+    } catch (err) {
+      setMsg('오류: ' + err.message);
+      toast('처리 오류: ' + err.message, 'error');
+    }
+  }
+
+  function buildInstallmentSplits(totalAmount, startDate, months, payDay) {
+    totalAmount = toNum(totalAmount);
+    months = Math.max(1, Math.min(36, toNum(months) || 1));
+    payDay = Math.max(1, Math.min(31, toNum(payDay) || 15));
+    if (totalAmount <= 0) return [];
+
+    const base = startDate ? new Date(startDate + 'T00:00:00') : new Date();
+    let startYear = base.getFullYear();
+    let startMonth = base.getMonth();
+    // If start date is already after the billing day in that month, start billing next month
+    if (base.getDate() > payDay) {
+      startMonth += 1;
+    }
+
+    const per = Math.floor(totalAmount / months);
+    const remainder = totalAmount - per * months;
+    const result = [];
+    for (let i = 0; i < months; i++) {
+      const target = new Date(startYear, startMonth + i, 1);
+      const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+      const dd = Math.min(payDay, lastDay);
+      const dueDate = `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      result.push({
+        label: `${i + 1}회차 (${i + 1}/${months}개월 할부)`,
+        dueDate,
+        amount: i === 0 ? per + remainder : per
+      });
+    }
+    return result;
+  }
+
+  function buildPaymentSplits(preset, totalAmount, startDate, endDate, extractedSchedule, instOpts = null) {
+    totalAmount = toNum(totalAmount);
+    if (totalAmount <= 0) return [];
+    const s = startDate || todayStr();
+    const e = endDate || addDays(s, 30);
+    const mid = addDays(s, Math.max(1, Math.round((new Date(e + 'T00:00:00') - new Date(s + 'T00:00:00')) / 86400000 / 2)));
+
+    if ((preset === 'auto' || preset === 'installment') && instOpts && instOpts.paymentType === '할부' && toNum(instOpts.months) >= 2) {
+      return buildInstallmentSplits(totalAmount, s, instOpts.months, instOpts.day);
+    }
+    if ((preset === 'auto' || preset === 'extracted') && Array.isArray(extractedSchedule) && extractedSchedule.length > 0) {
+      return extractedSchedule;
+    }
+    if (preset === '100') {
+      return [{ label: '일시 수금 (100%)', dueDate: s, amount: totalAmount }];
+    }
+    if (preset === '40-30-30') {
+      const a1 = Math.round(totalAmount * 0.4), a2 = Math.round(totalAmount * 0.3);
+      return [
+        { label: '1차 계약금 (40%)', dueDate: s, amount: a1 },
+        { label: '2차 중도금 (30%)', dueDate: mid, amount: a2 },
+        { label: '3차 잔금 (30%)', dueDate: e, amount: totalAmount - a1 - a2 }
+      ];
+    }
+    if (preset === '30-40-30') {
+      const a1 = Math.round(totalAmount * 0.3), a2 = Math.round(totalAmount * 0.4);
+      return [
+        { label: '1차 계약금 (30%)', dueDate: s, amount: a1 },
+        { label: '2차 중도금 (40%)', dueDate: mid, amount: a2 },
+        { label: '3차 잔금 (30%)', dueDate: e, amount: totalAmount - a1 - a2 }
+      ];
+    }
+    // default 50-50
+    const half = Math.round(totalAmount / 2);
+    return [
+      { label: '1차 선금 (50%)', dueDate: s, amount: half },
+      { label: '2차 잔금 (50%)', dueDate: e, amount: totalAmount - half }
+    ];
+  }
+
+  function openContractEditModal(c) {
+    if (!c) return;
+    openModal({
+      title: `계약 정보 수정 — ${c.clientCompany}`,
+      bodyHtml: `
+        <form id="ctrEditForm" class="form-grid">
+          <div class="form-group">
+            <label>계약번호</label>
+            <input class="input" name="contractNumber" value="${esc(c.contractNumber || '')}" />
+          </div>
+          <div class="form-group">
+            <label>광고주 상호명 *</label>
+            <input class="input" name="clientCompany" required value="${esc(c.clientCompany || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>계약명 *</label>
+            <input class="input" name="title" required value="${esc(c.title || '')}" />
+          </div>
+          <div class="form-group">
+            <label>사업자등록번호</label>
+            <input class="input" name="businessNumber" value="${esc(c.businessNumber || '')}" />
+          </div>
+          <div class="form-group">
+            <label>담당자명</label>
+            <input class="input" name="contactName" value="${esc(c.contactName || '')}" />
+          </div>
+          <div class="form-group">
+            <label>광고 시작일</label>
+            <input type="date" class="input" name="startDate" value="${esc(c.startDate || '')}" />
+          </div>
+          <div class="form-group">
+            <label>광고 종료일</label>
+            <input type="date" class="input" name="endDate" value="${esc(c.endDate || '')}" />
+          </div>
+          <div class="form-group">
+            <label>공급가액 (원)</label>
+            <input type="number" class="input" name="supplyAmount" value="${esc(c.supplyAmount || 0)}" />
+          </div>
+          <div class="form-group">
+            <label>총 계약금액 (VAT포함)</label>
+            <input type="number" class="input" name="totalAmount" value="${esc(c.totalAmount || 0)}" />
+          </div>
+          <div class="form-group">
+            <label>수금 방식</label>
+            <select class="select" name="paymentMethod">
+              <option value="세금계산서" ${(c.paymentMethod || '세금계산서') === '세금계산서' ? 'selected' : ''}>세금계산서</option>
+              <option value="카드 결제" ${c.paymentMethod === '카드 결제' ? 'selected' : ''}>카드 결제</option>
+              <option value="기타" ${c.paymentMethod === '기타' ? 'selected' : ''}>기타</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>결제 형태</label>
+            <select class="select" name="paymentType" id="editCtrPayType">
+              <option value="일시불" ${(c.paymentType || '일시불') !== '할부' ? 'selected' : ''}>일시불</option>
+              <option value="할부" ${c.paymentType === '할부' ? 'selected' : ''}>할부</option>
+            </select>
+          </div>
+          <div class="form-group full ${c.paymentType === '할부' ? '' : 'hidden'}" id="editCtrInstWrap">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>할부 개월 수</label>
+                <input type="number" class="input" name="installmentMonths" min="2" max="36" value="${esc(c.installmentMonths || 3)}" />
+              </div>
+              <div class="form-group">
+                <label>매월 결제일 (D일)</label>
+                <input type="number" class="input" name="installmentDay" min="1" max="31" value="${esc(c.installmentDay || 15)}" />
+              </div>
+            </div>
+          </div>
+          <div class="form-group full">
+            <label>결제 조건 메모</label>
+            <input class="input" name="paymentTerms" value="${esc(c.paymentTerms || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>기타 사항</label>
+            <textarea class="textarea" name="notes">${esc(c.notes || '')}</textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        const pt = box.querySelector('#editCtrPayType');
+        const wrap = box.querySelector('#editCtrInstWrap');
+        pt.onchange = () => wrap.classList.toggle('hidden', pt.value !== '할부');
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#ctrEditForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const total = toNum(fd.get('totalAmount'));
+          const supply = toNum(fd.get('supplyAmount')) || Math.round(total / 1.1);
+          const paymentType = fd.get('paymentType');
+          await saveEntity('contracts', {
+            ...c,
+            contractNumber: fd.get('contractNumber').trim(),
+            clientCompany: fd.get('clientCompany').trim(),
+            title: fd.get('title').trim(),
+            businessNumber: fd.get('businessNumber').trim(),
+            contactName: fd.get('contactName').trim(),
+            startDate: fd.get('startDate'),
+            endDate: fd.get('endDate'),
+            supplyAmount: supply,
+            vatAmount: total - supply,
+            totalAmount: total,
+            paymentMethod: fd.get('paymentMethod'),
+            paymentType,
+            installmentMonths: paymentType === '할부' ? Math.max(2, toNum(fd.get('installmentMonths')) || 3) : 0,
+            installmentDay: paymentType === '할부' ? Math.max(1, Math.min(31, toNum(fd.get('installmentDay')) || 15)) : 0,
+            paymentTerms: fd.get('paymentTerms').trim(),
+            notes: fd.get('notes').trim()
+          });
+          closeModal();
+          toast('계약 정보를 수정했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  // ---------- Modals: Campaigns ----------
+  function openCampaignModal(existing = null) {
+    const c = existing || {
+      id: uid('cmp'),
+      clientCompany: '',
+      name: '',
+      channels: ['메타 광고'],
+      startDate: todayStr(),
+      endDate: addDays(todayStr(), 30),
+      budget: 5000000,
+      alertDaysBefore: state.db.settings?.defaultAlertDays ?? 7,
+      owner: state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : '',
+      status: 'active',
+      notes: ''
+    };
+    openModal({
+      title: existing ? '광고 캠페인 수정' : '새 광고 캠페인 등록',
+      bodyHtml: `
+        <form id="cmpForm" class="form-grid">
+          <div class="form-group">
+            <label>광고주 *</label>
+            <input class="input" name="clientCompany" required value="${esc(c.clientCompany)}" />
+          </div>
+          <div class="form-group">
+            <label>상태</label>
+            <select class="select" name="status">
+              <option value="active" ${c.status === 'active' ? 'selected' : ''}>집행 중</option>
+              <option value="paused" ${c.status === 'paused' ? 'selected' : ''}>일시중지</option>
+              <option value="renewed" ${c.status === 'renewed' ? 'selected' : ''}>재계약 완료</option>
+              <option value="ended" ${c.status === 'ended' ? 'selected' : ''}>종료</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label>캠페인명 *</label>
+            <input class="input" name="name" required value="${esc(c.name)}" />
+          </div>
+          <div class="form-group">
+            <label>시작일</label>
+            <input type="date" class="input" name="startDate" value="${esc(c.startDate)}" />
+          </div>
+          <div class="form-group">
+            <label>종료일 *</label>
+            <input type="date" class="input" name="endDate" required value="${esc(c.endDate)}" />
+          </div>
+          <div class="form-group">
+            <label>예산 (원)</label>
+            <input type="number" class="input" name="budget" value="${esc(c.budget)}" />
+          </div>
+          <div class="form-group">
+            <label>종료 전 알림 기준 (일 전)</label>
+            <input type="number" class="input" name="alertDaysBefore" value="${esc(c.alertDaysBefore)}" min="1" max="60" />
+          </div>
+          <div class="form-group">
+            <label>집행 매체 (쉼표 구분)</label>
+            <input class="input" name="channels" value="${esc((c.channels || []).join(', '))}" />
+          </div>
+          <div class="form-group">
+            <label>담당 AE</label>
+            <input class="input" name="owner" value="${esc(c.owner || '')}" />
+          </div>
+          <div class="form-group full">
+            <label>메모</label>
+            <textarea class="textarea" name="notes">${esc(c.notes || '')}</textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#cmpForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          await saveEntity('campaigns', {
+            ...c,
+            clientCompany: fd.get('clientCompany').trim(),
+            name: fd.get('name').trim(),
+            status: fd.get('status'),
+            startDate: fd.get('startDate'),
+            endDate: fd.get('endDate'),
+            budget: toNum(fd.get('budget')),
+            alertDaysBefore: Math.max(1, toNum(fd.get('alertDaysBefore'))),
+            channels: fd.get('channels').split(',').map((s) => s.trim()).filter(Boolean),
+            owner: fd.get('owner').trim(),
+            notes: fd.get('notes').trim()
+          });
+          closeModal();
+          toast('캠페인을 저장했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  function openExtendCampaignModal(cmpId) {
+    const c = (state.db.campaigns || []).find((x) => x.id === cmpId);
+    if (!c) return;
+    openModal({
+      title: `광고 집행 기간 연장 — ${c.clientCompany}`,
+      size: 'sm',
+      bodyHtml: `
+        <form id="extForm" class="stack">
+          <div style="font-size:13px;color:var(--text-secondary);">현재 종료일: <strong>${esc(c.endDate)}</strong></div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm btn-soft" data-add="30">+30일</button>
+            <button type="button" class="btn btn-sm btn-soft" data-add="60">+60일</button>
+            <button type="button" class="btn btn-sm btn-soft" data-add="90">+90일</button>
+          </div>
+          <div class="form-group">
+            <label>새 종료일</label>
+            <input type="date" class="input" name="newEndDate" id="newEndDateInput" value="${addDays(c.endDate, 30)}" />
+          </div>
+          <div class="form-group">
+            <label>연장 추가 수금 금액 (원, 0이면 미추가)</label>
+            <input type="number" class="input" name="extraAmount" value="0" />
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">연장 적용</button>`,
+      onMount: (box) => {
+        const inp = box.querySelector('#newEndDateInput');
+        box.querySelectorAll('[data-add]').forEach((b) => {
+          b.onclick = () => { inp.value = addDays(c.endDate, Number(b.dataset.add)); };
+        });
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const newEnd = inp.value;
+          const extra = toNum(box.querySelector('[name="extraAmount"]').value);
+          await saveEntity('campaigns', { ...c, endDate: newEnd, status: 'active' });
+          if (extra > 0) {
+            await saveEntity('payments', {
+              id: uid('pay'),
+              contractId: c.contractId || '',
+              clientCompany: c.clientCompany,
+              contractTitle: c.name + ' (연장)',
+              label: '연장 집행 대금',
+              dueDate: todayStr(),
+              amount: extra,
+              status: 'pending',
+              paidDate: '',
+              taxInvoiceIssued: false,
+              method: '계좌이체',
+              notes: `${c.endDate} → ${newEnd} 연장`
+            });
+          }
+          closeModal();
+          toast(`집행 종료일이 ${newEnd}로 연장되었습니다.`, 'success');
+        };
+      }
+    });
+  }
+
+  // ---------- Modals: Payments ----------
+  function openPaymentModal(existing = null) {
+    const p = existing || {
+      id: uid('pay'),
+      contractId: '',
+      clientCompany: '',
+      contractTitle: '',
+      label: '1차 선금',
+      dueDate: todayStr(),
+      amount: 0,
+      status: 'pending',
+      paidDate: '',
+      taxInvoiceIssued: false,
+      method: '계좌이체',
+      notes: ''
+    };
+    openModal({
+      title: existing ? '수금 일정 수정' : '새 수금 일정 등록',
+      bodyHtml: `
+        <form id="payForm" class="form-grid">
+          <div class="form-group">
+            <label>광고주 *</label>
+            <input class="input" name="clientCompany" required value="${esc(p.clientCompany)}" />
+          </div>
+          <div class="form-group">
+            <label>회차명 *</label>
+            <input class="input" name="label" required value="${esc(p.label)}" placeholder="예: 1차 선금 (50%)" />
+          </div>
+          <div class="form-group full">
+            <label>계약/캠페인명</label>
+            <input class="input" name="contractTitle" value="${esc(p.contractTitle || '')}" />
+          </div>
+          <div class="form-group">
+            <label>입금 예정일 *</label>
+            <input type="date" class="input" name="dueDate" required value="${esc(p.dueDate)}" />
+          </div>
+          <div class="form-group">
+            <label>금액 (원, VAT포함) *</label>
+            <input type="number" class="input" name="amount" required value="${esc(p.amount)}" />
+          </div>
+          <div class="form-group">
+            <label>결제 수단</label>
+            <select class="select" name="method">
+              ${['세금계산서', '카드 결제', '계좌이체', '법인카드', '현금영수증', '기타'].map((m) => `<option ${p.method === m ? 'selected' : ''}>${m}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>상태</label>
+            <select class="select" name="status">
+              <option value="pending" ${p.status !== 'paid' ? 'selected' : ''}>미수/예정</option>
+              <option value="paid" ${p.status === 'paid' ? 'selected' : ''}>입금 완료</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" name="taxInvoiceIssued" ${p.taxInvoiceIssued ? 'checked' : ''} /> 세금계산서 발행 완료
+            </label>
+          </div>
+          <div class="form-group full">
+            <label>메모</label>
+            <textarea class="textarea" name="notes">${esc(p.notes || '')}</textarea>
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">저장</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const form = box.querySelector('#payForm');
+          if (!form.reportValidity()) return;
+          const fd = new FormData(form);
+          const status = fd.get('status');
+          await saveEntity('payments', {
+            ...p,
+            clientCompany: fd.get('clientCompany').trim(),
+            label: fd.get('label').trim(),
+            contractTitle: fd.get('contractTitle').trim(),
+            dueDate: fd.get('dueDate'),
+            amount: toNum(fd.get('amount')),
+            method: fd.get('method'),
+            status,
+            paidDate: status === 'paid' ? (p.paidDate || todayStr()) : '',
+            taxInvoiceIssued: Boolean(fd.get('taxInvoiceIssued')),
+            notes: fd.get('notes').trim()
+          });
+          closeModal();
+          toast('수금 일정을 저장했습니다.', 'success');
+        };
+      }
+    });
+  }
+
+  function openSplitPaymentModal(contractId) {
+    const c = (state.db.contracts || []).find((x) => x.id === contractId);
+    if (!c) return;
+    const isInst = c.paymentType === '할부';
+    openModal({
+      title: `수금 분할 스케줄 생성 — ${c.clientCompany}`,
+      size: 'sm',
+      bodyHtml: `
+        <div class="stack">
+          <div style="font-size:13px;color:var(--text-secondary);">총 계약금액: <strong>${won(c.totalAmount)}</strong><br/>기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}</div>
+          <div class="form-group">
+            <label>수금 방식</label>
+            <select class="select" id="splitPayMethod">
+              <option value="세금계산서" ${(c.paymentMethod || '세금계산서') === '세금계산서' ? 'selected' : ''}>세금계산서</option>
+              <option value="카드 결제" ${c.paymentMethod === '카드 결제' ? 'selected' : ''}>카드 결제</option>
+              <option value="기타" ${c.paymentMethod === '기타' ? 'selected' : ''}>기타</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>분할 방식</label>
+            <select class="select" id="splitMode">
+              <option value="installment" ${isInst ? 'selected' : ''}>월 할부 분할</option>
+              <option value="50-50" ${!isInst ? 'selected' : ''}>선금 50% / 잔금 50%</option>
+              <option value="40-30-30">계약금 40% / 중도금 30% / 잔금 30%</option>
+              <option value="30-40-30">계약금 30% / 중도금 40% / 잔금 30%</option>
+              <option value="100">일시 수금 (100%)</option>
+            </select>
+          </div>
+          <div class="form-grid ${isInst ? '' : 'hidden'}" id="splitInstBox">
+            <div class="form-group">
+              <label>할부 개월 수</label>
+              <input type="number" class="input" id="splitInstMonths" min="2" max="36" value="${esc(c.installmentMonths || 3)}" />
+            </div>
+            <div class="form-group">
+              <label>매월 결제일 (D일)</label>
+              <input type="number" class="input" id="splitInstDay" min="1" max="31" value="${esc(c.installmentDay || 15)}" />
+            </div>
+          </div>
+        </div>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSave">스케줄 추가</button>`,
+      onMount: (box) => {
+        const modeSel = box.querySelector('#splitMode');
+        const instBox = box.querySelector('#splitInstBox');
+        modeSel.onchange = () => instBox.classList.toggle('hidden', modeSel.value !== 'installment');
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSave').onclick = async () => {
+          const mode = modeSel.value;
+          const method = box.querySelector('#splitPayMethod').value;
+          const instOpts = mode === 'installment'
+            ? { paymentType: '할부', months: toNum(box.querySelector('#splitInstMonths').value) || 3, day: toNum(box.querySelector('#splitInstDay').value) || 15 }
+            : null;
+          const splits = buildPaymentSplits(mode, c.totalAmount, c.startDate, c.endDate, [], instOpts);
+          for (const sp of splits) {
+            await saveEntity('payments', {
+              id: uid('pay'),
+              contractId: c.id,
+              clientCompany: c.clientCompany,
+              contractTitle: c.title,
+              label: sp.label,
+              dueDate: sp.dueDate,
+              amount: sp.amount,
+              status: 'pending',
+              paidDate: '',
+              taxInvoiceIssued: false,
+              method,
+              notes: ''
+            });
+          }
+          closeModal();
+          if (splits[0]?.dueDate) {
+            state.paymentViewAll = false;
+            state.paymentMonth = splits[0].dueDate.slice(0, 7);
+            state.paymentDate = '';
+          }
+          toast(`${splits.length}개의 수금 일정이 생성되었습니다.`, 'success');
+          navigate('payments');
+        };
+      }
+    });
+  }
+
+  function exportPaymentsCsv() {
+    const header = ['광고주', '계약명', '회차', '입금예정일', '금액', '상태', '입금일', '세금계산서', '결제수단', '메모'];
+    const rows = (state.db.payments || []).map((p) => [
+      p.clientCompany, p.contractTitle || '', p.label, p.dueDate, p.amount,
+      p.status === 'paid' ? '완료' : (daysUntil(p.dueDate) < 0 ? '연체' : '예정'),
+      p.paidDate || '', p.taxInvoiceIssued ? '발행' : '미발행', p.method || '', p.notes || ''
+    ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
+    const csv = '\uFEFF' + [header.join(','), ...rows].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `adflow_수금스케줄_${todayStr()}.csv`;
+    a.click();
+    toast('엑셀 호환 CSV 파일을 내려받았습니다.', 'success');
+  }
+
+  // ---------- Event Binding inside View ----------
+  function bindViewEvents() {
+    const root = document.getElementById('viewContainer');
+
+    root.querySelectorAll('[data-goto]').forEach((el) => {
+      el.onclick = () => navigate(el.dataset.goto);
+    });
+    root.querySelectorAll('[data-pipe-stage]').forEach((el) => {
+      el.onclick = () => { state.leadStageFilter = el.dataset.pipeStage; navigate('leads'); };
+    });
+    root.querySelectorAll('[data-lead-filter]').forEach((el) => {
+      el.onclick = () => { state.leadStageFilter = el.dataset.leadFilter; render(); };
+    });
+    root.querySelectorAll('[data-quote-filter]').forEach((el) => {
+      el.onclick = () => { state.quoteStatusFilter = el.dataset.quoteFilter; render(); };
+    });
+    root.querySelectorAll('[data-cmp-filter]').forEach((el) => {
+      el.onclick = () => { state.campaignFilter = el.dataset.cmpFilter; render(); };
+    });
+    root.querySelectorAll('[data-pay-filter]').forEach((el) => {
+      el.onclick = () => { state.paymentFilter = el.dataset.payFilter; render(); };
+    });
+
+    root.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.onclick = async () => {
+        const act = btn.dataset.action;
+        const id = btn.dataset.id;
+        if (act === 'open-alerts') openAlertsModal();
+        if (act === 'new-lead') openLeadModal();
+        if (act === 'edit-lead') openLeadModal((state.db.leads || []).find((x) => x.id === id));
+        if (act === 'delete-lead') {
+          if (confirm('이 광고주를 삭제하시겠습니까?')) { await deleteEntity('leads', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'go-lead-payments') {
+          state.paymentViewAll = true;
+          state.paymentDate = '';
+          state.tabSearch.payments = btn.dataset.company || '';
+          navigate('payments');
+        }
+        if (act === 'new-meeting') openMeetingModal();
+        if (act === 'view-meetings') openLeadMeetingsModal(id);
+        if (act === 'quote-from-lead') openQuoteModal(null, (state.db.leads || []).find((x) => x.id === id));
+        if (act === 'new-quote') openQuoteModal();
+        if (act === 'edit-quote') openQuoteModal((state.db.quotes || []).find((x) => x.id === id));
+        if (act === 'preview-quote') openQuotePreviewModal(id);
+        if (act === 'convert-quote') await convertQuoteToContractDraft((state.db.quotes || []).find((x) => x.id === id));
+        if (act === 'delete-quote') {
+          if (confirm('이 견적서를 삭제하시겠습니까?')) { await deleteEntity('quotes', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'new-campaign') openCampaignModal();
+        if (act === 'edit-campaign') openCampaignModal((state.db.campaigns || []).find((x) => x.id === id));
+        if (act === 'extend-campaign') openExtendCampaignModal(id);
+        if (act === 'delete-campaign') {
+          if (confirm('이 캠페인을 삭제하시겠습니까?')) { await deleteEntity('campaigns', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'test-browser-alert') triggerBrowserNotificationTest();
+        if (act === 'new-payment') openPaymentModal();
+        if (act === 'edit-payment') openPaymentModal((state.db.payments || []).find((x) => x.id === id));
+        if (act === 'delete-payment') {
+          if (confirm('이 수금 일정을 삭제하시겠습니까?')) { await deleteEntity('payments', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'mark-paid') {
+          const p = (state.db.payments || []).find((x) => x.id === id);
+          if (p) { await saveEntity('payments', { ...p, status: 'paid', paidDate: todayStr() }); toast('입금 완료 처리했습니다!', 'success'); }
+        }
+        if (act === 'unmark-paid') {
+          const p = (state.db.payments || []).find((x) => x.id === id);
+          if (p) { await saveEntity('payments', { ...p, status: 'pending', paidDate: '' }); toast('미수 상태로 되돌렸습니다.'); }
+        }
+        if (act === 'toggle-tax') {
+          const p = (state.db.payments || []).find((x) => x.id === id);
+          if (p) { await saveEntity('payments', { ...p, taxInvoiceIssued: !p.taxInvoiceIssued }); toast(p.taxInvoiceIssued ? '미발행으로 변경' : '세금계산서 발행 완료로 표시', 'success'); }
+        }
+        if (act === 'export-payments-csv') exportPaymentsCsv();
+        if (act === 'pay-prev-month') {
+          state.paymentViewAll = false;
+          state.paymentMonth = shiftYearMonth(state.paymentMonth || todayStr().slice(0, 7), -1);
+          state.paymentDate = '';
+          render();
+        }
+        if (act === 'pay-next-month') {
+          state.paymentViewAll = false;
+          state.paymentMonth = shiftYearMonth(state.paymentMonth || todayStr().slice(0, 7), 1);
+          state.paymentDate = '';
+          render();
+        }
+        if (act === 'pay-this-month') {
+          state.paymentViewAll = false;
+          state.paymentMonth = todayStr().slice(0, 7);
+          state.paymentDate = '';
+          render();
+        }
+        if (act === 'pay-mode-month') { state.paymentViewAll = false; render(); }
+        if (act === 'pay-mode-all') { state.paymentViewAll = true; state.paymentDate = ''; render(); }
+        if (act === 'toggle-pay-cal') { state.showPaymentCalendar = !state.showPaymentCalendar; render(); }
+        if (act === 'clear-pay-date') { state.paymentDate = ''; render(); }
+        if (act === 'edit-contract') openContractEditModal((state.db.contracts || []).find((x) => x.id === id));
+        if (act === 'split-payment-for-contract') openSplitPaymentModal(id);
+        if (act === 'delete-contract') {
+          if (confirm('이 계약서를 삭제하시겠습니까?')) { await deleteEntity('contracts', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'view-contract-img') {
+          openModal({
+            title: btn.dataset.title || '계약서 원본',
+            size: 'lg',
+            bodyHtml: `<div style="text-align:center;"><img src="${esc(btn.dataset.url)}" style="max-width:100%;max-height:74vh;border-radius:8px;border:1px solid var(--border);" /></div>`
+          });
+        }
+        if (act === 'demo-contract') {
+          const sample = window.AdFlowOCR.generateSampleContract();
+          state.ocrDraft = {
+            filename: sample.filename,
+            dataUrl: sample.dataUrl,
+            previewUrl: sample.dataUrl,
+            sourceLabel: '샘플 계약서 자동 추출 체험',
+            fields: sample.extracted
+          };
+          // Persist sample image to uploads so Android & PC both see it
+          try {
+            const up = await uploadImage(sample.dataUrl, sample.filename);
+            state.ocrDraft.uploadedUrl = up.url;
+            state.ocrDraft.previewUrl = up.url;
+          } catch { /* fallback dataUrl */ }
+          toast('샘플 계약서 이미지 생성 및 자동 추출 완료! 하단 저장 버튼을 눌러보세요.', 'success');
+          render();
+        }
+        if (act === 'clear-ocr-draft') { state.ocrDraft = null; render(); }
+        if (act === 'run-ocr-again' && state.ocrDraft?.dataUrl) {
+          await runContractUploadAndOcr(state.ocrDraft.dataUrl, state.ocrDraft.filename || 'contract.png');
+        }
+        if (act === 'copy-mobile-url') {
+          copyText(state.serverInfo?.mobileUrl || window.location.origin, '스마트폰 접속 주소를 복사했습니다.');
+        }
+        if (act === 'save-gemini-key') {
+          const key = (document.getElementById('geminiKeyInput')?.value || '').trim();
+          if (!key) { toast('API 키를 입력해 주세요.', 'warn'); return; }
+          const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ geminiApiKey: key }) });
+          state.db.hasGeminiKey = resp.hasGeminiKey;
+          state.serverInfo.hasGeminiKey = resp.hasGeminiKey;
+          toast('Gemini API 키가 안전하게 저장되었습니다.', 'success');
+          render();
+        }
+        if (act === 'clear-gemini-key') {
+          await api('/api/settings', { method: 'PUT', body: JSON.stringify({ clearGeminiApiKey: true }) });
+          state.db.hasGeminiKey = false;
+          state.serverInfo.hasGeminiKey = false;
+          toast('API 키를 삭제했습니다.');
+          render();
+        }
+        if (act === 'export-json-backup') {
+          const blob = new Blob([JSON.stringify(state.db, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = `adflow_backup_${todayStr()}.json`;
+          a.click();
+          toast('JSON 백업을 내려받았습니다.', 'success');
+        }
+        if (act === 'reset-demo-data') {
+          if (confirm('현재 데이터를 모두 지우고 샘플 데이터로 초기화하시겠습니까?')) {
+            await api('/api/reset-demo', { method: 'POST' });
+            await loadAll(true);
+            toast('샘플 데이터로 초기화했습니다.', 'success');
+          }
+        }
+        if (act === 'open-cloud-auth') openAuthModal();
+        if (act === 'cloud-refresh') { await loadAll(true); toast('클라우드 데이터를 새로고침했습니다.', 'success'); }
+        if (act === 'cloud-signout') {
+          await window.AdFlowCloud.signOut();
+          state.cloudMode = false;
+          state.cloudUser = null;
+          updateCloudButton();
+          toast('로그아웃되었습니다.');
+          await loadAll(true);
+        }
+        if (act === 'migrate-local-to-cloud') {
+          try {
+            const localDb = await api('/api/state');
+            const res = await window.AdFlowCloud.migrateFromSnapshot(localDb);
+            await loadAll(true);
+            toast(`로컬 데이터 ${res.totalCount}건을 Supabase로 이관했습니다!`, 'success');
+          } catch (err) {
+            toast('이관 실패: ' + err.message, 'error');
+          }
+        }
+        if (act === 'sample-meeting-text') {
+          const sample = `지점명: 이문아이파크자이\n업체명: 파앤피파스타하우스   \n담당자: 남성대표   \n연락처: 0507-1307-6438 / 010-5133-6438\n방문시간: 12월 29일 화요일 오전 11시\n참고사항: 대당 6천원 안내`;
+          state.meetingDraft = parseMeetingText(sample);
+          state.meetingDraft.outcome = '예정';
+          render();
+          toast('샘플 미팅 양식을 분석했습니다. 저장 후 구글 캘린더에 바로 추가해 보세요!', 'success');
+        }
+        if (act === 'parse-meeting-text') {
+          const raw = document.getElementById('meetingPasteInput')?.value || '';
+          if (!raw.trim()) { toast('분석할 미팅 텍스트를 붙여넣어 주세요.', 'warn'); return; }
+          state.meetingDraft = parseMeetingText(raw);
+          state.meetingDraft.outcome = '예정';
+          render();
+          toast('텍스트 자동 분석 완료! 우측 항목을 확인 후 저장하세요.', 'success');
+        }
+        if (act === 'clear-meeting-draft') { state.meetingDraft = null; render(); }
+        if (act === 'export-all-ics') exportMeetingsIcs(state.db.meetings || [], `adflow_meetings_${todayStr()}.ics`);
+        if (act === 'export-one-ics') {
+          const m = (state.db.meetings || []).find((x) => x.id === id);
+          if (m) exportMeetingsIcs([m], `meeting_${m.company || 'event'}.ics`);
+        }
+        if (act === 'delete-meeting') {
+          if (confirm('이 미팅 기록을 삭제하시겠습니까?')) { await deleteEntity('meetings', id); toast('삭제되었습니다.'); }
+        }
+        if (act === 'quote-from-meeting') {
+          const m = (state.db.meetings || []).find((x) => x.id === id);
+          if (m) openQuoteModal(null, { id: m.leadId || '', company: m.company, contactName: m.contactName || '', phone: m.phone || '', email: '' });
+        }
+      };
+    });
+
+    root.querySelectorAll('[data-mtg-filter]').forEach((el) => {
+      el.onclick = () => { state.meetingOutcomeFilter = el.dataset.mtgFilter; render(); };
+    });
+
+    // Auto-parse when user pastes formatted text directly into meetingPasteInput
+    const pasteEl = document.getElementById('meetingPasteInput');
+    if (pasteEl) {
+      pasteEl.addEventListener('paste', () => {
+        setTimeout(() => {
+          const raw = pasteEl.value;
+          if (/지점명|업체명|방문시간|담당자/.test(raw)) {
+            state.meetingDraft = parseMeetingText(raw);
+            state.meetingDraft.outcome = '예정';
+            render();
+            toast('붙여넣은 미팅 텍스트를 자동 분석했습니다!', 'success');
+          }
+        }, 60);
+      });
+    }
+
+    // Meeting quick save form (+ optional Google Calendar launch)
+    const mtgQuickForm = document.getElementById('meetingQuickForm');
+    if (mtgQuickForm) {
+      let saveMode = 'save';
+      mtgQuickForm.querySelectorAll('[data-save-mode]').forEach((b) => {
+        b.onclick = () => { saveMode = b.dataset.saveMode; };
+      });
+      mtgQuickForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(mtgQuickForm);
+        const company = fd.get('company').trim();
+        const branch = fd.get('branch').trim();
+        const contactName = fd.get('contactName').trim();
+        const phone = fd.get('phone').trim();
+        const visitDate = fd.get('visitDate') || todayStr();
+        const visitTime = fd.get('visitTime') || '11:00';
+        const notes = fd.get('notes').trim();
+        const outcome = fd.get('outcome') || '예정';
+        const nextActionDate = fd.get('nextActionDate') || visitDate;
+
+        let leadId = '';
+        if (fd.get('syncLead') && company) {
+          const existing = (state.db.leads || []).find((l) => l.company === company);
+          if (existing) {
+            leadId = existing.id;
+          } else {
+            leadId = uid('lead');
+            await saveEntity('leads', {
+              id: leadId,
+              company,
+              industry: '',
+              businessNumber: '',
+              contactName,
+              phone,
+              email: '',
+              stage: 'meeting',
+              source: branch ? `지점: ${branch}` : '미팅 등록',
+              expectedBudget: 0,
+              channels: [],
+              owner: state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : '',
+              nextActionDate,
+              notes: notes ? `[${branch || '미팅'}] ${notes}` : '',
+              createdAt: new Date().toISOString()
+            });
+          }
+        }
+
+        const mtg = {
+          id: uid('mtg'),
+          leadId,
+          company,
+          branch,
+          contactName,
+          phone,
+          date: `${visitDate} ${visitTime}`,
+          type: '방문',
+          attendees: [contactName, state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : ''].filter(Boolean).join(', '),
+          outcome,
+          summary: notes || `방문 미팅 (${branch || company})`,
+          notes,
+          rawText: document.getElementById('meetingPasteInput')?.value || '',
+          nextStep: outcome === '예정' ? `${branch ? branch + ' ' : ''}${company} 방문 미팅` : '',
+          nextActionDate
+        };
+        mtg.calendarUrl = buildGoogleCalendarUrl(mtg);
+        await saveEntity('meetings', mtg);
+        state.meetingDraft = null;
+        toast('미팅 일정을 저장했습니다!', 'success');
+        if (saveMode === 'gcal') {
+          window.open(mtg.calendarUrl, '_blank', 'noopener');
+        }
+      };
+    }
+
+    // Contract file inputs & drag-drop
+    const f1 = document.getElementById('contractFileInput');
+    const f2 = document.getElementById('contractGalleryInput');
+    if (f1) f1.onchange = (e) => handleContractFile(e.target.files[0]);
+    if (f2) f2.onchange = (e) => handleContractFile(e.target.files[0]);
+
+    const dz = document.getElementById('contractDropzone');
+    if (dz) {
+      dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('dragover'); };
+      dz.ondragleave = () => dz.classList.remove('dragover');
+      dz.ondrop = (e) => {
+        e.preventDefault();
+        dz.classList.remove('dragover');
+        const file = e.dataTransfer.files[0];
+        if (file) handleContractFile(file);
+      };
+    }
+
+    // Auto calc total from supply
+    const supInp = document.getElementById('ctrSupply');
+    const totInp = document.getElementById('ctrTotal');
+    if (supInp && totInp) {
+      supInp.oninput = () => {
+        const s = toNum(supInp.value);
+        if (s > 0) totInp.value = Math.round(s * 1.1);
+      };
+    }
+
+    // Payments month & calendar date selectors
+    root.querySelectorAll('[data-cal-date]').forEach((el) => {
+      el.onclick = () => {
+        const dt = el.dataset.calDate;
+        state.paymentDate = state.paymentDate === dt ? '' : dt;
+        render();
+      };
+    });
+    const payMonthInp = document.getElementById('payMonthInput');
+    if (payMonthInp) {
+      payMonthInp.onchange = (e) => {
+        if (e.target.value) {
+          state.paymentViewAll = false;
+          state.paymentMonth = e.target.value;
+          state.paymentDate = '';
+          render();
+        }
+      };
+    }
+    const payQuickDate = document.getElementById('payQuickDate');
+    if (payQuickDate) {
+      payQuickDate.onchange = (e) => {
+        if (e.target.value) {
+          state.paymentViewAll = false;
+          state.paymentMonth = e.target.value.slice(0, 7);
+          state.paymentDate = e.target.value;
+        } else {
+          state.paymentDate = '';
+        }
+        render();
+      };
+    }
+
+    // Installment toggle & live preview in Contract form
+    const ctrPayType = document.getElementById('ctrPaymentType');
+    const ctrInstWrap = document.getElementById('ctrInstallmentWrap');
+    const ctrInstMonths = document.getElementById('ctrInstMonths');
+    const ctrInstDay = document.getElementById('ctrInstDay');
+    const ctrInstPreview = document.getElementById('ctrInstPreview');
+    const refreshInstPreview = () => {
+      if (!ctrInstPreview || !ctrPayType) return;
+      if (ctrPayType.value !== '할부') { ctrInstPreview.textContent = ''; return; }
+      const total = toNum(document.getElementById('ctrTotal')?.value || 0);
+      const m = Math.max(2, toNum(ctrInstMonths?.value || 3));
+      const d = Math.max(1, Math.min(31, toNum(ctrInstDay?.value || 15)));
+      const startDate = document.querySelector('#contractDraftForm [name="startDate"]')?.value || todayStr();
+      if (total > 0) {
+        const preview = buildInstallmentSplits(total, startDate, m, d);
+        ctrInstPreview.textContent = `예상: ${m}개월 · 매월 ${d}일 결제 (첫 회차 ${preview[0]?.dueDate} / ${won(preview[0]?.amount)} ~ 마지막 ${preview[preview.length - 1]?.dueDate})`;
+      } else {
+        ctrInstPreview.textContent = `${m}개월 · 매월 ${d}일 결제 (총 계약금액 입력 시 월 금액이 자동 계산됩니다)`;
+      }
+    };
+    if (ctrPayType && ctrInstWrap) {
+      ctrPayType.onchange = () => {
+        ctrInstWrap.classList.toggle('hidden', ctrPayType.value !== '할부');
+        refreshInstPreview();
+      };
+      if (ctrInstMonths) ctrInstMonths.oninput = refreshInstPreview;
+      if (ctrInstDay) ctrInstDay.oninput = refreshInstPreview;
+      if (document.getElementById('ctrTotal')) {
+        document.getElementById('ctrTotal').addEventListener('input', refreshInstPreview);
+      }
+      refreshInstPreview();
+    }
+
+    // Contract save form
+    const ctrForm = document.getElementById('contractDraftForm');
+    if (ctrForm) {
+      ctrForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(ctrForm);
+        const total = toNum(fd.get('totalAmount'));
+        const supply = toNum(fd.get('supplyAmount')) || Math.round(total / 1.1);
+        const startDate = fd.get('startDate') || todayStr();
+        const endDate = fd.get('endDate') || addDays(startDate, 30);
+        const channels = fd.get('mediaChannels').split(',').map((s) => s.trim()).filter(Boolean);
+        const paymentMethod = fd.get('paymentMethod') || '세금계산서';
+        const paymentType = fd.get('paymentType') || '일시불';
+        const installmentMonths = paymentType === '할부' ? Math.max(2, toNum(fd.get('installmentMonths')) || 3) : 0;
+        const installmentDay = paymentType === '할부' ? Math.max(1, Math.min(31, toNum(fd.get('installmentDay')) || 15)) : 0;
+        const ctrId = uid('ctr');
+        const contract = {
+          id: ctrId,
+          contractNumber: fd.get('contractNumber').trim() || `C-${new Date().getFullYear()}-${String((state.db.contracts || []).length + 1).padStart(3, '0')}`,
+          leadId: state.ocrDraft?.fields?.leadId || '',
+          quoteId: state.ocrDraft?.fields?.quoteId || '',
+          title: fd.get('title').trim(),
+          clientCompany: fd.get('clientCompany').trim(),
+          businessNumber: fd.get('businessNumber').trim(),
+          contactName: fd.get('contactName').trim(),
+          contactPhone: fd.get('contactPhone').trim(),
+          contactEmail: fd.get('contactEmail').trim(),
+          mediaChannels: channels,
+          signedDate: state.ocrDraft?.fields?.signedDate || todayStr(),
+          startDate,
+          endDate,
+          supplyAmount: supply,
+          vatAmount: total - supply,
+          totalAmount: total,
+          paymentTerms: fd.get('paymentTerms').trim(),
+          paymentMethod,
+          paymentType,
+          installmentMonths,
+          installmentDay,
+          extractionSource: state.ocrDraft?.sourceLabel || '수동 등록',
+          imageUrl: state.ocrDraft?.uploadedUrl || '',
+          status: 'active',
+          notes: (fd.get('notes') || '').trim()
+        };
+        await saveEntity('contracts', contract);
+
+        if (fd.get('autoCampaign')) {
+          await saveEntity('campaigns', {
+            id: uid('cmp'),
+            contractId: ctrId,
+            clientCompany: contract.clientCompany,
+            name: contract.title,
+            channels,
+            startDate,
+            endDate,
+            budget: supply || total,
+            alertDaysBefore: Math.max(1, toNum(fd.get('alertDaysBefore')) || 7),
+            owner: state.db.settings?.ceoName ? state.db.settings.ceoName + ' AE' : '',
+            status: 'active',
+            notes: `계약서(${contract.contractNumber})에서 자동 생성됨`
+          });
+        }
+
+        if (fd.get('autoPayments') && total > 0) {
+          const instOpts = paymentType === '할부' ? { paymentType: '할부', months: installmentMonths, day: installmentDay } : null;
+          const splits = buildPaymentSplits(fd.get('splitPreset'), total, startDate, endDate, state.ocrDraft?.fields?.paymentSchedule, instOpts);
+          for (const sp of splits) {
+            await saveEntity('payments', {
+              id: uid('pay'),
+              contractId: ctrId,
+              clientCompany: contract.clientCompany,
+              contractTitle: contract.title,
+              label: sp.label,
+              dueDate: sp.dueDate,
+              amount: sp.amount,
+              status: 'pending',
+              paidDate: '',
+              taxInvoiceIssued: false,
+              method: paymentMethod,
+              notes: `계약서(${contract.contractNumber}) 연동 자동 생성`
+            });
+          }
+        }
+
+        // Auto-sync contract & payment info to linked lead (by leadId or matching company)
+        const targetLead = (state.db.leads || []).find((l) => (contract.leadId && l.id === contract.leadId) || l.company === contract.clientCompany);
+        if (targetLead) {
+          const daysSpan = Math.max(1, Math.round((new Date(endDate + 'T00:00:00') - new Date(startDate + 'T00:00:00')) / 86400000));
+          const monthsSpan = Math.max(1, Math.round(daysSpan / 30));
+          const calcMonthly = Math.round(total / monthsSpan);
+          const dueDates = (state.db.payments || []).filter((p) => p.contractId === ctrId || p.clientCompany === contract.clientCompany).map((p) => p.dueDate).filter(Boolean).sort();
+          const paymentPeriod = dueDates.length ? `${dueDates[0]} ~ ${dueDates[dueDates.length - 1]}` : `${startDate} ~ ${endDate}`;
+          await saveEntity('leads', {
+            ...targetLead,
+            stage: 'contracted',
+            channels: Array.from(new Set([...(targetLead.channels || []), ...channels])),
+            adStartDate: startDate,
+            adEndDate: endDate,
+            monthlyBudget: calcMonthly,
+            expectedBudget: calcMonthly,
+            totalBudget: total,
+            paymentMethod,
+            paymentType,
+            installmentMonths,
+            installmentDay,
+            paymentPeriod
+          });
+        }
+
+        state.ocrDraft = null;
+        toast('계약서·캠페인(종료 알림)·수금 스케줄이 한 번에 등록되었습니다!', 'success');
+        render();
+      };
+    }
+
+    // Settings form
+    const settingsForm = document.getElementById('settingsForm');
+    if (settingsForm) {
+      settingsForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(settingsForm);
+        const payload = {
+          agencyName: fd.get('agencyName').trim(),
+          ceoName: fd.get('ceoName').trim(),
+          managerName: (fd.get('managerName') || '').trim(),
+          businessNumber: fd.get('businessNumber').trim(),
+          businessType: (fd.get('businessType') || '서비스업').trim(),
+          businessItem: (fd.get('businessItem') || '광고대행').trim(),
+          phone: fd.get('phone').trim(),
+          fax: (fd.get('fax') || '').trim(),
+          address: fd.get('address').trim(),
+          email: fd.get('email').trim(),
+          bankAccount: fd.get('bankAccount').trim(),
+          defaultAlertDays: Math.max(1, toNum(fd.get('defaultAlertDays')) || 7),
+          defaultFeeRate: toNum(fd.get('defaultFeeRate'))
+        };
+        if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
+          await window.AdFlowCloud.saveSettings(payload, state.db.dismissedAlerts || []);
+          state.db.settings = { ...state.db.settings, ...payload };
+        } else {
+          const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+          state.db.settings = resp.settings;
+        }
+        updateBadges();
+        toast('설정을 저장했습니다.', 'success');
+      };
+    }
+
+    // JSON Backup import
+    const imp = document.getElementById('importJsonInput');
+    if (imp) {
+      imp.onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = async (ev) => {
+          try {
+            const data = JSON.parse(ev.target.result);
+            await api('/api/import', { method: 'POST', body: JSON.stringify(data) });
+            await loadAll(true);
+            toast('백업 데이터를 복원했습니다.', 'success');
+          } catch (err) {
+            toast('복원 실패: ' + err.message, 'error');
+          }
+        };
+        r.readAsText(file);
+      };
+    }
+  }
+
+  // ---------- Global Wiring ----------
+  function init() {
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.onclick = () => navigate(btn.dataset.view);
+    });
+    document.getElementById('btnQuickAdd').onclick = openQuickAddModal;
+    document.getElementById('btnMobileAdd').onclick = openQuickAddModal;
+    const mSet = document.getElementById('btnMobileSettings');
+    if (mSet) mSet.onclick = () => navigate('settings');
+    document.getElementById('btnAlerts').onclick = openAlertsModal;
+    const cloudBtn = document.getElementById('btnCloudAuth');
+    if (cloudBtn) cloudBtn.onclick = () => state.cloudMode ? navigate('settings') : openAuthModal();
+    document.getElementById('btnShowMobileConnect').onclick = openMobileConnectModal;
+    document.getElementById('modalClose').onclick = closeModal;
+    document.getElementById('modalBackdrop').onclick = (e) => {
+      if (e.target.id === 'modalBackdrop') closeModal();
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !document.getElementById('modalBackdrop').classList.contains('hidden')) closeModal();
+    });
+
+    const searchInput = document.getElementById('globalSearch');
+    searchInput.oninput = (e) => {
+      state.search = e.target.value;
+      render();
+    };
+
+    const tabSearchInp = document.getElementById('tabSearchInput');
+    const tabSearchClr = document.getElementById('tabSearchClear');
+    if (tabSearchInp) {
+      let composing = false;
+      const applyTabSearch = () => {
+        if (TAB_SEARCH_META[state.view]) {
+          state.tabSearch[state.view] = tabSearchInp.value;
+          if (tabSearchClr) tabSearchClr.classList.toggle('hidden', !tabSearchInp.value);
+          render();
+        }
+      };
+      tabSearchInp.addEventListener('compositionstart', () => { composing = true; });
+      tabSearchInp.addEventListener('compositionend', () => { composing = false; applyTabSearch(); });
+      tabSearchInp.addEventListener('input', () => { if (!composing) applyTabSearch(); });
+    }
+    if (tabSearchClr && tabSearchInp) {
+      tabSearchClr.onclick = () => {
+        if (TAB_SEARCH_META[state.view]) {
+          state.tabSearch[state.view] = '';
+          tabSearchInp.value = '';
+          tabSearchClr.classList.add('hidden');
+          tabSearchInp.focus();
+          render();
+        }
+      };
+    }
+    syncTabSearchBar();
+
+    if ('serviceWorker' in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    loadAll();
+  }
+
+  init();
+})();
