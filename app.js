@@ -52,6 +52,7 @@
     meetingDraft: null,
     meetingMultiDraft: null,
     meetingMultiSyncLead: false,
+    meetingSubTab: 'list',
     cloudMode: false,
     cloudUser: null,
     serverInfo: null,
@@ -1312,8 +1313,9 @@
           <button class="btn btn-sm btn-soft" data-action="mtg-this-month">이번 달</button>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${state.meetingDate && state.meetingDate !== today ? `<button class="btn btn-sm btn-primary" data-action="clear-mtg-date">${esc(state.meetingDate)} → 오늘 보기</button>` : ''}
+          ${state.meetingDate && state.meetingDate !== today ? `<button class="btn btn-sm btn-soft" data-action="clear-mtg-date">${esc(state.meetingDate)} → 오늘 보기</button>` : ''}
           <button class="btn btn-sm" data-action="toggle-mtg-cal">${state.showMeetingCalendar ? '달력 접기' : '달력 펼치기'}</button>
+          <button class="btn btn-sm btn-primary" data-action="open-meeting-input">＋ 신규미팅 입력</button>
         </div>
       </div>
 
@@ -1577,100 +1579,115 @@
       return extractTimePart(a.date).localeCompare(extractTimePart(b.date));
     });
 
-    return `
-      ${renderMeetingCalendar(state.meetingMonth, monthMeetings)}
-      ${state.meetingDate && state.meetingDate !== today ? renderMeetingDayTimeline(state.meetingDate, selectedDayMeetings) : ''}
-
-      <div class="card" style="margin-bottom:18px;">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">📝 미팅 텍스트 붙여넣기 자동 등록</h3>
-            <div class="card-sub">
-              ${window.LuminosGCal?.isConnected()
-                ? '✅ <strong>구글 캘린더 자동 연동 중</strong> — 저장 시 자동 등록(알림 꺼짐), 삭제 시 캘린더에서도 자동 삭제됩니다.'
-                : '카톡/문자로 받은 미팅 양식을 붙여넣으면 항목이 자동 분리됩니다. (설정 탭에서 Google OAuth ID 연결 시 자동 등록·삭제 가능)'}
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${window.LuminosGCal?.isConnected()
-              ? `<span class="badge badge-emerald" style="height:31px;">📅 자동연동 ON (알림끔)</span>`
-              : `<button class="btn btn-sm btn-soft" data-action="gcal-connect-quick">📅 구글 캘린더 연결</button>`}
-            <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
-            <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
-          </div>
-        </div>
-
-        <div class="ocr-layout">
-          <div class="stack" style="gap:10px;">
-            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="지점명 : &#10;업체명 : &#10;담당자 : &#10;연락처 : &#10;방문시간 :&#10;참고사항 :">${esc(d.rawText || '')}</textarea>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석 (다중 건 지원)</button>
-              <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
-            </div>
-          </div>
-
-          <form id="meetingQuickForm" class="stack" style="gap:10px;">
-            <div class="form-grid">
-              <div class="form-group">
-                <label>지점명</label>
-                <input class="input" name="branch" value="${esc(d.branch || '')}" />
-              </div>
-              <div class="form-group">
-                <label>업체명 *</label>
-                <input class="input" name="company" required value="${esc(d.company || '')}" />
-              </div>
-              <div class="form-group">
-                <label>담당자</label>
-                <input class="input" name="contactName" value="${esc(d.contactName || '')}" />
-              </div>
-              <div class="form-group">
-                <label>연락처</label>
-                <input class="input" name="phone" value="${esc(d.phone || '')}" />
-              </div>
-              <div class="form-group">
-                <label>방문 날짜</label>
-                <input type="date" class="input" name="visitDate" value="${esc(d.visitDate || todayStr())}" />
-              </div>
-              <div class="form-group">
-                <label>방문 시간</label>
-                <input type="time" class="input" name="visitTime" value="${esc(d.visitTime || '11:00')}" />
-              </div>
-              <div class="form-group">
-                <label>진행 상태 / 결과</label>
-                <select class="select" name="outcome">
-                  ${['예정', '긍정', '견적요청', '추가제안', '거절', '계약'].map((o) => `<option ${(d.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
-                </select>
-              </div>
-              <div class="form-group">
-                <label>다음 액션 예정일</label>
-                <input type="date" class="input" name="nextActionDate" value="${esc(d.nextActionDate || '')}" />
-              </div>
-              <div class="form-group full">
-                <label>참고사항 / 미팅 내용</label>
-                <textarea class="textarea" name="notes">${esc(d.notes || '')}</textarea>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;cursor:pointer;">
-                <input type="checkbox" name="syncLead" /> 예비 광고주 목록에도 자동 등록/연결
-              </label>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="submit" class="btn btn-primary btn-sm" data-save-mode="save">💾 미팅 저장</button>
-                <button type="submit" class="btn btn-emerald btn-sm" data-save-mode="gcal">📅 저장 후 구글 캘린더 열기</button>
-              </div>
-            </div>
-          </form>
-        </div>
-        ${renderMeetingMultiPreview()}
+    const subTabsHtml = `
+      <div class="seg-toggle" style="margin-bottom:14px;">
+        <button type="button" class="seg-btn ${state.meetingSubTab !== 'input' ? 'active' : ''}" data-mtg-subtab="list">📅 캘린더 · 미팅 리스트</button>
+        <button type="button" class="seg-btn ${state.meetingSubTab === 'input' ? 'active' : ''}" data-mtg-subtab="input">📝 신규미팅 등록</button>
       </div>
+    `;
 
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+    if (state.meetingSubTab === 'input') {
+      return `
+        ${subTabsHtml}
+        <div class="card" style="margin-bottom:18px;">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">📝 미팅 텍스트 붙여넣기 자동 등록</h3>
+              <div class="card-sub">
+                ${window.LuminosGCal?.isConnected()
+                  ? '✅ <strong>구글 캘린더 자동 연동 중</strong> — 저장 시 자동 등록(알림 꺼짐), 삭제 시 캘린더에서도 자동 삭제됩니다.'
+                  : '카톡/문자로 받은 미팅 양식을 붙여넣으면 항목이 자동 분리됩니다. (설정 탭에서 Google OAuth ID 연결 시 자동 등록·삭제 가능)'}
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" data-action="open-meeting-list">← 목록·캘린더로</button>
+              ${window.LuminosGCal?.isConnected()
+                ? `<span class="badge badge-emerald" style="height:31px;">📅 자동연동 ON (알림끔)</span>`
+                : `<button class="btn btn-sm btn-soft" data-action="gcal-connect-quick">📅 구글 캘린더 연결</button>`}
+              <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
+            </div>
+          </div>
+
+          <div class="ocr-layout">
+            <div class="stack" style="gap:10px;">
+              <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="지점명 : &#10;업체명 : &#10;담당자 : &#10;연락처 : &#10;방문시간 :&#10;참고사항 :">${esc(d.rawText || '')}</textarea>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석 (다중 건 지원)</button>
+                <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
+              </div>
+            </div>
+
+            <form id="meetingQuickForm" class="stack" style="gap:10px;">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label>지점명</label>
+                  <input class="input" name="branch" value="${esc(d.branch || '')}" />
+                </div>
+                <div class="form-group">
+                  <label>업체명 *</label>
+                  <input class="input" name="company" required value="${esc(d.company || '')}" />
+                </div>
+                <div class="form-group">
+                  <label>담당자</label>
+                  <input class="input" name="contactName" value="${esc(d.contactName || '')}" />
+                </div>
+                <div class="form-group">
+                  <label>연락처</label>
+                  <input class="input" name="phone" value="${esc(d.phone || '')}" />
+                </div>
+                <div class="form-group">
+                  <label>방문 날짜</label>
+                  <input type="date" class="input" name="visitDate" value="${esc(d.visitDate || todayStr())}" />
+                </div>
+                <div class="form-group">
+                  <label>방문 시간</label>
+                  <input type="time" class="input" name="visitTime" value="${esc(d.visitTime || '11:00')}" />
+                </div>
+                <div class="form-group">
+                  <label>진행 상태 / 결과</label>
+                  <select class="select" name="outcome">
+                    ${['예정', '긍정', '견적요청', '추가제안', '거절', '계약'].map((o) => `<option ${(d.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>다음 액션 예정일</label>
+                  <input type="date" class="input" name="nextActionDate" value="${esc(d.nextActionDate || '')}" />
+                </div>
+                <div class="form-group full">
+                  <label>참고사항 / 미팅 내용</label>
+                  <textarea class="textarea" name="notes">${esc(d.notes || '')}</textarea>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;cursor:pointer;">
+                  <input type="checkbox" name="syncLead" /> 예비 광고주 목록에도 자동 등록/연결
+                </label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="submit" class="btn btn-primary btn-sm" data-save-mode="save">💾 미팅 저장</button>
+                  <button type="submit" class="btn btn-emerald btn-sm" data-save-mode="gcal">📅 저장 후 구글 캘린더 열기</button>
+                </div>
+              </div>
+            </form>
+          </div>
+          ${renderMeetingMultiPreview()}
+        </div>
+      `;
+    }
+
+    return `
+      ${subTabsHtml}
+      ${renderMeetingCalendar(state.meetingMonth, monthMeetings)}
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:14px;margin-bottom:8px;">
         <div style="font-size:14px;font-weight:800;color:var(--text);">
           ${hasSearch
             ? `🔍 검색 결과 (${meetings.length}건 · 날짜·시간순)`
             : `📅 ${esc(activeDate)}${activeDate === today ? ' (오늘)' : ''} 미팅 리스트 (${meetings.length}건 · 시간순)`}
         </div>
-        ${!hasSearch && activeDate !== today ? `<button class="btn btn-sm" data-action="clear-mtg-date">오늘(${esc(today)}) 미팅 보기</button>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${!hasSearch && activeDate !== today ? `<button class="btn btn-sm" data-action="clear-mtg-date">오늘(${esc(today)}) 미팅 보기</button>` : ''}
+          <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
+        </div>
       </div>
 
       <div class="toolbar">
@@ -4766,6 +4783,12 @@
     root.querySelectorAll('[data-lead-filter]').forEach((el) => {
       el.onclick = () => { state.leadStageFilter = el.dataset.leadFilter; render(); };
     });
+    root.querySelectorAll('[data-mtg-subtab]').forEach((el) => {
+      el.onclick = () => {
+        state.meetingSubTab = el.dataset.mtgSubtab;
+        render();
+      };
+    });
     root.querySelectorAll('[data-quote-subtab]').forEach((el) => {
       el.onclick = () => {
         state.quoteSubTab = el.dataset.quoteSubtab;
@@ -4988,6 +5011,7 @@
           // Clear draft before saves trigger render()
           state.meetingDraft = null;
           state.meetingMultiDraft = null;
+          state.meetingSubTab = 'list';
           state.meetingMonth = firstDate.slice(0, 7);
           state.meetingDate = firstDate;
 
@@ -5069,6 +5093,8 @@
         }
         if (act === 'toggle-mtg-cal') { state.showMeetingCalendar = !state.showMeetingCalendar; render(); }
         if (act === 'clear-mtg-date') { state.meetingDate = ''; render(); }
+        if (act === 'open-meeting-input') { state.meetingSubTab = 'input'; render(); }
+        if (act === 'open-meeting-list') { state.meetingSubTab = 'list'; render(); }
         if (act === 'export-all-ics') exportMeetingsIcs(state.db.meetings || [], `adflow_meetings_${todayStr()}.ics`);
         if (act === 'export-one-ics') {
           const m = (state.db.meetings || []).find((x) => x.id === id);
@@ -5237,6 +5263,7 @@
 
         // Clear draft BEFORE any saveEntity() triggers render() so paste box & form always reset cleanly!
         state.meetingDraft = null;
+        state.meetingSubTab = 'list';
         state.meetingMonth = visitDate.slice(0, 7);
         state.meetingDate = visitDate;
 
