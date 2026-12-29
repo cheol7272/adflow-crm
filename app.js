@@ -771,7 +771,16 @@
       .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))
       .slice(0, 5);
 
-    const recentMeetings = (db.meetings || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 4);
+    const thisMonthContracts = (db.contracts || []).filter((c) =>
+      String(c.signedDate || c.startDate || '').startsWith(thisMonth)
+    );
+    const thisMonthContractCount = thisMonthContracts.length;
+    const thisMonthContractTotal = thisMonthContracts.reduce((s, c) => s + Number(c.totalAmount || 0), 0);
+    const thisMonthPaidPayments = (db.payments || []).filter((p) =>
+      p.status === 'paid' && String(p.paidDate || p.dueDate || '').startsWith(thisMonth)
+    );
+    const thisMonthPaidTotal = thisMonthPaidPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const thisMonthLabel = `${Number(thisMonth.slice(0, 4))}년 ${Number(thisMonth.slice(5, 7))}월`;
 
     return `
       ${bannerHtml}
@@ -887,19 +896,27 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h3 class="card-title">최근 미팅 결과</h3>
-              <div class="card-sub">예비 광고주 미팅 기록</div>
+              <h3 class="card-title">📊 당월 실적 현황 (${thisMonthLabel})</h3>
+              <div class="card-sub">계약·수금 탭 데이터와 실시간 자동 연동됩니다</div>
             </div>
-            <button class="btn btn-sm" data-action="new-meeting">+ 미팅 기록</button>
+            <button class="btn btn-sm" data-goto="contracts">계약 관리</button>
           </div>
-          ${recentMeetings.length === 0 ? `<div class="empty-state">등록된 미팅 기록이 없습니다.</div>` : recentMeetings.map((m) => `
-            <div class="list-row">
-              <div class="list-main">
-                <div class="list-title">${esc(m.company)} <span class="badge badge-purple">${esc(m.outcome || '미팅')}</span></div>
-                <div class="list-meta">${esc(m.date)} · ${esc(m.type || '대면')} · ${esc(m.summary).slice(0, 48)}${(m.summary || '').length > 48 ? '…' : ''}</div>
-              </div>
-            </div>
-          `).join('')}
+          <div class="kpi-split-row" style="grid-template-columns:repeat(3, minmax(0, 1fr));gap:10px;margin-top:4px;">
+            <button type="button" class="kpi-split-btn" data-goto="contracts" style="padding:12px 14px;gap:4px;">
+              <span class="kpi-split-label">당월 계약건수</span>
+              <strong class="kpi-split-val" style="font-size:20px;color:var(--primary);">${thisMonthContractCount}건</strong>
+            </button>
+            <button type="button" class="kpi-split-btn" data-goto="contracts" style="padding:12px 14px;gap:4px;">
+              <span class="kpi-split-label">당월 계약금액</span>
+              <strong class="kpi-split-val" style="font-size:18px;">${wonShort(thisMonthContractTotal)}원</strong>
+              <span style="font-size:10.5px;color:var(--text-muted);">${won(thisMonthContractTotal)}</span>
+            </button>
+            <button type="button" class="kpi-split-btn" data-goto="payments" style="padding:12px 14px;gap:4px;">
+              <span class="kpi-split-label">당월 수금금액</span>
+              <strong class="kpi-split-val" style="font-size:18px;color:var(--emerald);">${wonShort(thisMonthPaidTotal)}원</strong>
+              <span style="font-size:10.5px;color:var(--text-muted);">입금완료 ${thisMonthPaidPayments.length}건 · ${won(thisMonthPaidTotal)}</span>
+            </button>
+          </div>
         </div>
       </div>
     `;
