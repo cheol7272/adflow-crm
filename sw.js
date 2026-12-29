@@ -1,10 +1,11 @@
-const CACHE_NAME = 'luminos-shell-v17';
+const CACHE_NAME = 'luminos-shell-v18';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './cloud.js',
+  './gcal.js',
   './ocr.js',
   './manifest.webmanifest',
   './luminos-logo.png',
