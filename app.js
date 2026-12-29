@@ -2947,8 +2947,8 @@
           </button>
           <button class="quick-tile" data-q="meeting">
             <div class="qt-icon">📝</div>
-            <div class="qt-title">미팅 진행 결과</div>
-            <div class="qt-desc">상담 내용·다음 액션 기록</div>
+            <div class="qt-title">미팅 등록</div>
+            <div class="qt-desc">텍스트 붙여넣기 · 자동 등록</div>
           </button>
           <button class="quick-tile" data-q="quote">
             <div class="qt-icon">📄</div>
@@ -2978,7 +2978,7 @@
             closeModal();
             const q = btn.dataset.q;
             if (q === 'lead') openLeadModal();
-            if (q === 'meeting') openMeetingModal();
+            if (q === 'meeting') { state.meetingSubTab = 'input'; navigate('meetings'); }
             if (q === 'quote') openQuoteModal();
             if (q === 'contract') navigate('contracts');
             if (q === 'campaign') openCampaignModal();
