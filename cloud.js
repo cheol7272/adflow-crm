@@ -152,6 +152,8 @@
       title: x.title || '',
       client_company: x.clientCompany || '',
       business_number: x.businessNumber || '',
+      address: x.address || '',
+      company_phone: x.companyPhone || '',
       contact_name: x.contactName || '',
       contact_phone: x.contactPhone || '',
       contact_email: x.contactEmail || '',
@@ -170,8 +172,9 @@
       installment_months: Number(x.installmentMonths || 0),
       installment_day: Number(x.installmentDay || 0),
       extraction_source: x.extractionSource || '',
-      image_path: x.imagePath || '',
-      image_url: x.imagePath ? '' : (x.imageUrl || ''),
+      image_path: '',
+      image_url: /^data:/i.test(x.imageUrl || '') ? '' : (x.imageUrl || ''),
+      media_assets: Array.isArray(x.mediaAssets) ? x.mediaAssets.filter((m) => m && !/^data:/i.test(m.url || '')) : [],
       status: x.status || 'active',
       notes: x.notes || '',
       updated_at: new Date().toISOString()
@@ -263,6 +266,7 @@
     contracts: (r) => ({
       id: r.id, contractNumber: r.contract_number, leadId: r.lead_id, quoteId: r.quote_id,
       title: r.title, clientCompany: r.client_company, businessNumber: r.business_number,
+      address: r.address || '', companyPhone: r.company_phone || '',
       contactName: r.contact_name, contactPhone: r.contact_phone, contactEmail: r.contact_email,
       mediaChannels: Array.isArray(r.media_channels) ? r.media_channels : [],
       signedDate: r.signed_date, startDate: r.start_date, endDate: r.end_date,
@@ -273,7 +277,9 @@
       paymentMethod: r.payment_method || '세금계산서', paymentType: r.payment_type || '일시불',
       installmentMonths: Number(r.installment_months || 0), installmentDay: Number(r.installment_day || 0),
       extractionSource: r.extraction_source, imagePath: r.image_path || '',
-      imageUrl: r.image_url || '', status: r.status, notes: r.notes, updatedAt: r.updated_at
+      imageUrl: r.image_url || '',
+      mediaAssets: Array.isArray(r.media_assets) ? r.media_assets : [],
+      status: r.status, notes: r.notes, updatedAt: r.updated_at
     }),
     campaigns: (r) => ({
       id: r.id, contractId: r.contract_id, clientCompany: r.client_company, name: r.name,
@@ -404,27 +410,15 @@
   }
 
   async function uploadContractImage(dataUrl, filename) {
-    const sb = initClient();
-    const user = currentUser || await getSessionUser();
-    if (!sb || !user) throw new Error('로그인이 필요합니다.');
-
-    const res = await fetch(dataUrl);
-    const blob = await res.blob();
-    const ext = (filename && filename.includes('.')) ? filename.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') : 'png';
-    const safeName = `contract_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext || 'png'}`;
-    const path = `${user.id}/${safeName}`;
-
-    const { error } = await sb.storage.from(DEFAULT_CONFIG.bucket).upload(path, blob, {
-      contentType: blob.type || 'image/png',
-      upsert: true
-    });
-    if (error) throw error;
-
-    const signed = await sb.storage.from(DEFAULT_CONFIG.bucket).createSignedUrl(path, 3600);
+    // Media policy: images & videos are stored ONLY in Google Drive (no Supabase Storage usage)
+    if (global.LuminosGDrive && global.LuminosGDrive.isConnected()) {
+      return global.LuminosGDrive.uploadDataUrl(dataUrl, filename, 'Contracts');
+    }
     return {
       ok: true,
-      imagePath: path,
-      url: signed.data?.signedUrl || dataUrl,
+      url: '',
+      skippedStorage: true,
+      storage: 'none',
       filename
     };
   }
