@@ -44,6 +44,9 @@
     paymentViewAll: false,
     showPaymentCalendar: true,
     meetingOutcomeFilter: 'all',
+    meetingMonth: '',
+    meetingDate: '',
+    showMeetingCalendar: true,
     meetingDraft: null,
     cloudMode: false,
     cloudUser: null,
@@ -1019,25 +1022,175 @@
     toast('캘린더 파일(.ics)을 내려받았습니다. 구글 캘린더에서 가져오기 가능합니다!', 'success');
   }
 
+  function extractDatePart(dt) {
+    const m = String(dt || '').match(/(\d{4}-\d{2}-\d{2})/);
+    return m ? m[1] : '';
+  }
+
+  function extractTimePart(dt) {
+    const m = String(dt || '').match(/(\d{2}:\d{2})/);
+    return m ? m[1] : '시간미정';
+  }
+
+  function renderMeetingCalendar(ym, monthItems) {
+    const [y, m] = ym.split('-').map(Number);
+    const firstDow = new Date(y, m - 1, 1).getDay();
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const today = todayStr();
+
+    const byDate = {};
+    for (const mtg of monthItems) {
+      const ds = extractDatePart(mtg.date);
+      if (!ds) continue;
+      if (!byDate[ds]) byDate[ds] = [];
+      byDate[ds].push(mtg);
+    }
+
+    const cells = [];
+    for (let i = 0; i < firstDow; i++) {
+      cells.push(`<div class="cal-cell empty"></div>`);
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${ym}-${String(day).padStart(2, '0')}`;
+      const dow = (firstDow + day - 1) % 7;
+      const items = byDate[iso] || [];
+      const hasScheduled = items.some((x) => (x.outcome || '예정') === '예정');
+      const hasPositive = items.some((x) => x.outcome === '긍정');
+      const hasQuote = items.some((x) => x.outcome === '견적요청' || x.outcome === '추가제안');
+      const hasLost = items.some((x) => x.outcome === '실주');
+      const cls = [
+        'cal-cell',
+        dow === 0 ? 'sun' : dow === 6 ? 'sat' : '',
+        iso === today ? 'today' : '',
+        state.meetingDate === iso ? 'selected' : ''
+      ].filter(Boolean).join(' ');
+      cells.push(`
+        <button type="button" class="${cls}" data-mtg-cal-date="${iso}" title="${iso}${items.length ? ' · 미팅 ' + items.length + '건' : ''}">
+          <span class="cal-day-num">${day}</span>
+          ${items.length ? `
+            <div class="cal-dots">
+              ${hasScheduled ? '<span class="cal-dot sky"></span>' : ''}
+              ${hasPositive ? '<span class="cal-dot emerald"></span>' : ''}
+              ${hasQuote ? '<span class="cal-dot amber"></span>' : ''}
+              ${hasLost ? '<span class="cal-dot rose"></span>' : ''}
+              <span class="cal-amt">${items.length}건</span>
+            </div>
+          ` : ''}
+        </button>
+      `);
+    }
+
+    return `
+      <div class="month-nav-bar">
+        <div class="month-switcher">
+          <button class="btn btn-sm" data-action="mtg-prev-month" title="이전 달">◀</button>
+          <input type="month" class="month-label-input" id="mtgMonthInput" value="${esc(ym)}" />
+          <button class="btn btn-sm" data-action="mtg-next-month" title="다음 달">▶</button>
+          <button class="btn btn-sm btn-soft" data-action="mtg-this-month">이번 달</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${state.meetingDate ? `<button class="btn btn-sm btn-primary" data-action="clear-mtg-date">${esc(state.meetingDate)} 해제</button>` : ''}
+          <button class="btn btn-sm" data-action="toggle-mtg-cal">${state.showMeetingCalendar ? '달력 접기' : '달력 펼치기'}</button>
+        </div>
+      </div>
+
+      ${state.showMeetingCalendar ? `
+        <div class="card cal-card">
+          <div class="cal-header">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:14px;">📅 ${formatYearMonthKo(ym)} 미팅 캘린더</strong>
+              <span style="font-size:12px;color:var(--text-muted);">날짜를 클릭하면 시간대별 상세 일정을 볼 수 있습니다</span>
+            </div>
+            <div class="cal-legend">
+              <span><i class="cal-dot sky"></i>예정</span>
+              <span><i class="cal-dot emerald"></i>긍정</span>
+              <span><i class="cal-dot amber"></i>견적/제안</span>
+              <span><i class="cal-dot rose"></i>실주</span>
+            </div>
+          </div>
+          <div class="cal-grid">
+            <div class="cal-dow sun">일</div><div class="cal-dow">월</div><div class="cal-dow">화</div>
+            <div class="cal-dow">수</div><div class="cal-dow">목</div><div class="cal-dow">금</div><div class="cal-dow sat">토</div>
+            ${cells.join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  function renderMeetingDayTimeline(dateIso, dayItems) {
+    const sorted = dayItems.slice().sort((a, b) => extractTimePart(a.date).localeCompare(extractTimePart(b.date)));
+    return `
+      <div class="card" style="margin-bottom:18px;border-color:#c9d3fc;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">🕒 ${esc(dateIso)} 시간대별 미팅 상세 (${sorted.length}건)</h3>
+            <div class="card-sub">시간순으로 정렬된 해당 날짜 미팅 내역입니다</div>
+          </div>
+          <button class="btn btn-sm" data-action="clear-mtg-date">전체 목록 보기</button>
+        </div>
+        ${sorted.length === 0 ? `<div class="empty-state"><strong>${esc(dateIso)}에 등록된 미팅이 없습니다.</strong>아래 등록 폼에 미팅 내용을 입력해 추가해 보세요.</div>` : `
+          <div class="stack" style="gap:10px;">
+            ${sorted.map((m) => {
+              const gcalUrl = buildGoogleCalendarUrl(m);
+              const outcomeBadge = m.outcome === '긍정' ? 'badge-emerald' : m.outcome === '견적요청' ? 'badge-amber' : m.outcome === '실주' ? 'badge-rose' : m.outcome === '예정' ? 'badge-sky' : 'badge-purple';
+              return `
+                <div class="mtg-timeline-row">
+                  <div class="mtg-time-pill">${esc(extractTimePart(m.date))}</div>
+                  <div class="stack" style="gap:5px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong style="font-size:14.5px;">${esc(m.company)} ${m.branch ? `<span style="font-weight:600;color:var(--text-secondary);">(${esc(m.branch)})</span>` : ''}</strong>
+                      <span class="badge ${outcomeBadge}">${esc(m.outcome || '미팅')}</span>
+                    </div>
+                    <div style="font-size:12.5px;color:var(--text-secondary);">
+                      ${m.contactName ? `👤 ${esc(m.contactName)}` : ''}
+                      ${m.phone ? ` · 📞 ${esc(m.phone)}` : ''}
+                      ${m.type ? ` · ${esc(m.type)}` : ''}
+                    </div>
+                    ${(m.notes || m.summary) ? `<div style="font-size:12.5px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:7px 10px;">${esc(m.notes || m.summary)}</div>` : ''}
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                      <a class="btn btn-sm btn-primary" href="${esc(gcalUrl)}" target="_blank" rel="noopener">📅 구글 캘린더</a>
+                      <button class="btn btn-sm" data-action="export-one-ics" data-id="${esc(m.id)}">ICS</button>
+                      <button class="btn btn-sm btn-soft" data-action="quote-from-meeting" data-id="${esc(m.id)}">견적 작성</button>
+                      <button class="btn btn-sm btn-danger" data-action="delete-meeting" data-id="${esc(m.id)}">삭제</button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    `;
+  }
+
   function renderMeetings() {
     const db = state.db;
+    if (!state.meetingMonth) state.meetingMonth = todayStr().slice(0, 7);
+    const allMeetings = db.meetings || [];
+    const monthMeetings = allMeetings.filter((m) => extractDatePart(m.date).startsWith(state.meetingMonth));
+    const selectedDayMeetings = state.meetingDate ? allMeetings.filter((m) => extractDatePart(m.date) === state.meetingDate) : [];
+
     const d = state.meetingDraft || {
       rawText: '',
       branch: '',
       company: '',
       contactName: '',
       phone: '',
-      visitDate: todayStr(),
+      visitDate: state.meetingDate || todayStr(),
       visitTime: '11:00',
       outcome: '예정',
       notes: ''
     };
-    const meetings = (db.meetings || []).filter((m) => {
+    const meetings = allMeetings.filter((m) => {
       if (state.meetingOutcomeFilter !== 'all' && (m.outcome || '예정') !== state.meetingOutcomeFilter) return false;
       return matchSearch(m.company, m.branch, m.contactName, m.phone, m.summary, m.notes);
     }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     return `
+      ${renderMeetingCalendar(state.meetingMonth, monthMeetings)}
+      ${state.meetingDate ? renderMeetingDayTimeline(state.meetingDate, selectedDayMeetings) : ''}
+
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
           <div>
@@ -3889,6 +4042,23 @@
           toast('텍스트 자동 분석 완료! 우측 항목을 확인 후 저장하세요.', 'success');
         }
         if (act === 'clear-meeting-draft') { state.meetingDraft = null; render(); }
+        if (act === 'mtg-prev-month') {
+          state.meetingMonth = shiftYearMonth(state.meetingMonth || todayStr().slice(0, 7), -1);
+          state.meetingDate = '';
+          render();
+        }
+        if (act === 'mtg-next-month') {
+          state.meetingMonth = shiftYearMonth(state.meetingMonth || todayStr().slice(0, 7), 1);
+          state.meetingDate = '';
+          render();
+        }
+        if (act === 'mtg-this-month') {
+          state.meetingMonth = todayStr().slice(0, 7);
+          state.meetingDate = '';
+          render();
+        }
+        if (act === 'toggle-mtg-cal') { state.showMeetingCalendar = !state.showMeetingCalendar; render(); }
+        if (act === 'clear-mtg-date') { state.meetingDate = ''; render(); }
         if (act === 'export-all-ics') exportMeetingsIcs(state.db.meetings || [], `adflow_meetings_${todayStr()}.ics`);
         if (act === 'export-one-ics') {
           const m = (state.db.meetings || []).find((x) => x.id === id);
@@ -3907,6 +4077,23 @@
     root.querySelectorAll('[data-mtg-filter]').forEach((el) => {
       el.onclick = () => { state.meetingOutcomeFilter = el.dataset.mtgFilter; render(); };
     });
+    root.querySelectorAll('[data-mtg-cal-date]').forEach((el) => {
+      el.onclick = () => {
+        const dt = el.dataset.mtgCalDate;
+        state.meetingDate = state.meetingDate === dt ? '' : dt;
+        render();
+      };
+    });
+    const mtgMonthInp = document.getElementById('mtgMonthInput');
+    if (mtgMonthInp) {
+      mtgMonthInp.onchange = (e) => {
+        if (e.target.value) {
+          state.meetingMonth = e.target.value;
+          state.meetingDate = '';
+          render();
+        }
+      };
+    }
 
     // Auto-parse when user pastes formatted text directly into meetingPasteInput
     const pasteEl = document.getElementById('meetingPasteInput');
@@ -3943,6 +4130,12 @@
         const notes = fd.get('notes').trim();
         const outcome = fd.get('outcome') || '예정';
         const nextActionDate = fd.get('nextActionDate') || visitDate;
+        const rawTextVal = document.getElementById('meetingPasteInput')?.value || '';
+
+        // Clear draft BEFORE any saveEntity() triggers render() so paste box & form always reset cleanly!
+        state.meetingDraft = null;
+        state.meetingMonth = visitDate.slice(0, 7);
+        state.meetingDate = visitDate;
 
         let leadId = '';
         if (fd.get('syncLead') && company) {
@@ -3984,14 +4177,15 @@
           outcome,
           summary: notes || `방문 미팅 (${branch || company})`,
           notes,
-          rawText: document.getElementById('meetingPasteInput')?.value || '',
+          rawText: rawTextVal,
           nextStep: outcome === '예정' ? `${branch ? branch + ' ' : ''}${company} 방문 미팅` : '',
           nextActionDate
         };
         mtg.calendarUrl = buildGoogleCalendarUrl(mtg);
         await saveEntity('meetings', mtg);
-        state.meetingDraft = null;
-        toast('미팅 일정을 저장했습니다!', 'success');
+        const rawPaste = document.getElementById('meetingPasteInput');
+        if (rawPaste) rawPaste.value = '';
+        toast('미팅 일정을 저장하고 입력창을 초기화했습니다!', 'success');
         if (saveMode === 'gcal') {
           window.open(mtg.calendarUrl, '_blank', 'noopener');
         }
