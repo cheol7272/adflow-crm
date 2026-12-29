@@ -9,8 +9,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -73,14 +75,23 @@ public class MainActivity extends AppCompatActivity {
         swipe.setColorSchemeColors(0xFF3146E8);
 
         webView = new WebView(this);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
+        webView.clearCache(true);
+
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(webView, true);
+
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
+        ws.setJavaScriptCanOpenWindowsAutomatically(true);
         ws.setDomStorageEnabled(true);
         ws.setDatabaseEnabled(true);
         ws.setAllowFileAccess(true);
         ws.setLoadWithOverviewMode(true);
         ws.setUseWideViewPort(true);
-        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
+        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         webView.setWebViewClient(new WebViewClient() {
@@ -109,6 +120,19 @@ public class MainActivity extends AppCompatActivity {
             public void onPageFinished(WebView view, String url) {
                 swipe.setRefreshing(false);
             }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    swipe.setRefreshing(false);
+                    String errHtml = "<html><body style='font-family:sans-serif;text-align:center;padding:60px 24px;'>"
+                        + "<h2 style='color:#15192c;'>연결할 수 없습니다</h2>"
+                        + "<p style='color:#586079;'>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>"
+                        + "<button onclick=\"location.href='" + APP_URL + "'\" style='background:#3146e8;color:#fff;border:0;border-radius:10px;padding:12px 24px;font-size:15px;font-weight:bold;'>다시 연결</button>"
+                        + "</body></html>";
+                    view.loadDataWithBaseURL(null, errHtml, "text/html", "UTF-8", null);
+                }
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -129,7 +153,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         swipe.addView(webView);
-        swipe.setOnRefreshListener(() -> webView.reload());
+        swipe.setOnRefreshListener(() -> webView.loadUrl(APP_URL));
         setContentView(swipe);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -146,6 +170,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl(APP_URL);
+        webView.requestFocus();
     }
 
     private void openChooser(boolean allowCamera) {
