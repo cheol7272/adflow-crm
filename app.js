@@ -49,7 +49,7 @@
     showMeetingCalendar: true,
     meetingDraft: null,
     meetingMultiDraft: null,
-    meetingMultiSyncLead: true,
+    meetingMultiSyncLead: false,
     cloudMode: false,
     cloudUser: null,
     serverInfo: null,
@@ -1140,6 +1140,27 @@
     return m ? m[1] : '시간미정';
   }
 
+  const MEETING_OUTCOMES = ['예정', '긍정', '견적요청', '추가제안', '거절', '계약'];
+
+  function meetingOutcomeClass(outcome) {
+    if (outcome === '계약' || outcome === '긍정') return 'badge-emerald';
+    if (outcome === '견적요청') return 'badge-amber';
+    if (outcome === '거절' || outcome === '실주') return 'badge-rose';
+    if (outcome === '예정') return 'badge-sky';
+    return 'badge-purple';
+  }
+
+  function renderMeetingOutcomeSelect(m) {
+    const cur = m.outcome || '예정';
+    const cls = meetingOutcomeClass(cur);
+    const opts = MEETING_OUTCOMES.includes(cur) ? MEETING_OUTCOMES : [...MEETING_OUTCOMES, cur];
+    return `
+      <select class="badge-select ${cls}" data-mtg-status-id="${esc(m.id)}" aria-label="미팅 상태 변경">
+        ${opts.map((o) => `<option value="${esc(o)}" ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+      </select>
+    `;
+  }
+
   function renderMeetingCalendar(ym, monthItems) {
     const [y, m] = ym.split('-').map(Number);
     const firstDow = new Date(y, m - 1, 1).getDay();
@@ -1163,9 +1184,9 @@
       const dow = (firstDow + day - 1) % 7;
       const items = byDate[iso] || [];
       const hasScheduled = items.some((x) => (x.outcome || '예정') === '예정');
-      const hasPositive = items.some((x) => x.outcome === '긍정');
+      const hasPositive = items.some((x) => x.outcome === '긍정' || x.outcome === '계약');
       const hasQuote = items.some((x) => x.outcome === '견적요청' || x.outcome === '추가제안');
-      const hasLost = items.some((x) => x.outcome === '실주');
+      const hasLost = items.some((x) => x.outcome === '거절' || x.outcome === '실주');
       const cls = [
         'cal-cell',
         dow === 0 ? 'sun' : dow === 6 ? 'sat' : '',
@@ -1211,9 +1232,9 @@
             </div>
             <div class="cal-legend">
               <span><i class="cal-dot sky"></i>예정</span>
-              <span><i class="cal-dot emerald"></i>긍정</span>
+              <span><i class="cal-dot emerald"></i>긍정/계약</span>
               <span><i class="cal-dot amber"></i>견적/제안</span>
-              <span><i class="cal-dot rose"></i>실주</span>
+              <span><i class="cal-dot rose"></i>거절</span>
             </div>
           </div>
           <div class="cal-grid">
@@ -1241,14 +1262,13 @@
           <div class="stack" style="gap:10px;">
             ${sorted.map((m) => {
               const gcalUrl = buildGoogleCalendarUrl(m);
-              const outcomeBadge = m.outcome === '긍정' ? 'badge-emerald' : m.outcome === '견적요청' ? 'badge-amber' : m.outcome === '실주' ? 'badge-rose' : m.outcome === '예정' ? 'badge-sky' : 'badge-purple';
               return `
                 <div class="mtg-timeline-row">
                   <div class="mtg-time-pill">${esc(extractTimePart(m.date))}</div>
                   <div class="stack" style="gap:5px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                       <strong style="font-size:14.5px;">${esc(m.company)} ${m.branch ? `<span style="font-weight:600;color:var(--text-secondary);">(${esc(m.branch)})</span>` : ''}</strong>
-                      <span class="badge ${outcomeBadge}">${esc(m.outcome || '미팅')}</span>
+                      ${renderMeetingOutcomeSelect(m)}
                     </div>
                     <div style="font-size:12.5px;color:var(--text-secondary);">
                       ${m.contactName ? `👤 ${esc(m.contactName)}` : ''}
@@ -1416,7 +1436,7 @@
                 <div class="form-group">
                   <label>진행 상태</label>
                   <select class="select" data-mf="outcome" style="padding:6px 8px;font-size:12.5px;">
-                    ${['예정', '긍정', '견적요청', '추가제안', '보류', '실주'].map((o) => `<option ${(it.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
+                    ${['예정', '긍정', '견적요청', '추가제안', '거절', '계약'].map((o) => `<option ${(it.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
                   </select>
                 </div>
                 <div class="form-group">
@@ -1508,7 +1528,7 @@
               <div class="form-group">
                 <label>진행 상태 / 결과</label>
                 <select class="select" name="outcome">
-                  ${['예정', '긍정', '견적요청', '추가제안', '보류', '실주'].map((o) => `<option ${(d.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
+                  ${['예정', '긍정', '견적요청', '추가제안', '거절', '계약'].map((o) => `<option ${(d.outcome || '예정') === o ? 'selected' : ''}>${o}</option>`).join('')}
                 </select>
               </div>
               <div class="form-group">
@@ -1522,7 +1542,7 @@
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;cursor:pointer;">
-                <input type="checkbox" name="syncLead" checked /> 예비 광고주 목록에도 자동 등록/연결
+                <input type="checkbox" name="syncLead" /> 예비 광고주 목록에도 자동 등록/연결
               </label>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="submit" class="btn btn-primary btn-sm" data-save-mode="save">💾 미팅 저장</button>
@@ -1536,7 +1556,7 @@
 
       <div class="toolbar">
         <div class="chip-group">
-          ${[['all', '전체'], ['예정', '예정'], ['긍정', '긍정'], ['견적요청', '견적요청'], ['추가제안', '추가제안'], ['보류', '보류'], ['실주', '실주']].map(([k, l]) => `
+          ${[['all', '전체'], ['예정', '예정'], ['긍정', '긍정'], ['견적요청', '견적요청'], ['추가제안', '추가제안'], ['거절', '거절'], ['계약', '계약']].map(([k, l]) => `
             <button class="chip ${state.meetingOutcomeFilter === k ? 'active' : ''}" data-mtg-filter="${k}">${l}</button>
           `).join('')}
         </div>
@@ -1549,7 +1569,6 @@
         <div class="entity-grid">
           ${meetings.map((m) => {
             const gcalUrl = buildGoogleCalendarUrl(m);
-            const outcomeBadge = m.outcome === '긍정' ? 'badge-emerald' : m.outcome === '견적요청' ? 'badge-amber' : m.outcome === '실주' ? 'badge-rose' : m.outcome === '예정' ? 'badge-sky' : 'badge-purple';
             return `
               <div class="entity-card">
                 <div class="entity-card-top">
@@ -1557,7 +1576,7 @@
                     <h3 class="entity-title">${esc(m.company)}</h3>
                     <div class="entity-sub">${m.branch ? `📍 ${esc(m.branch)}` : '지점명 미입력'}</div>
                   </div>
-                  <span class="badge ${outcomeBadge}">${esc(m.outcome || '미팅')}</span>
+                  ${renderMeetingOutcomeSelect(m)}
                 </div>
                 <div class="entity-meta">
                   <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')}</div>
@@ -2787,7 +2806,7 @@
           <div class="form-group">
             <label>미팅 결과</label>
             <select class="select" name="outcome">
-              <option>긍정</option><option>견적요청</option><option>추가제안</option><option>보류</option><option>실주</option>
+              <option>예정</option><option>긍정</option><option>견적요청</option><option>추가제안</option><option>거절</option><option>계약</option>
             </select>
           </div>
           <div class="form-group">
@@ -4419,6 +4438,16 @@
       };
     });
 
+    root.querySelectorAll('[data-mtg-status-id]').forEach((sel) => {
+      sel.onchange = async () => {
+        const id = sel.dataset.mtgStatusId;
+        const m = (state.db.meetings || []).find((x) => x.id === id);
+        if (!m) return;
+        const nextOutcome = sel.value;
+        await saveEntity('meetings', { ...m, outcome: nextOutcome });
+        toast(`${m.company} 상태를 [${nextOutcome}](으)로 변경했습니다.`, 'success');
+      };
+    });
     root.querySelectorAll('[data-mtg-filter]').forEach((el) => {
       el.onclick = () => { state.meetingOutcomeFilter = el.dataset.mtgFilter; render(); };
     });
