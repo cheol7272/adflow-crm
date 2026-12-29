@@ -736,7 +736,9 @@
     const tomorrowIso = addDays(todayIso, 1);
     const todayMeetingsCount = (db.meetings || []).filter((m) => extractDatePart(m.date) === todayIso).length;
     const tomorrowMeetingsCount = (db.meetings || []).filter((m) => extractDatePart(m.date) === tomorrowIso).length;
+    const thisMonthMeetingsCount = (db.meetings || []).filter((m) => extractDatePart(m.date).startsWith(thisMonth)).length;
     const fmtMd = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
+    const thisMonthShort = `${Number(thisMonth.slice(5, 7))}월`;
     const pendingPayments = (db.payments || []).filter((p) => p.status !== 'paid');
     const thisMonthDue = pendingPayments
       .filter((p) => (p.dueDate || '').startsWith(thisMonth))
@@ -803,10 +805,10 @@
         </div>
         <div class="kpi-card kpi-meeting-split">
           <div class="kpi-top">
-            <span class="kpi-label">미팅 일정 (금일 · 내일)</span>
+            <span class="kpi-label">미팅 일정 (금일 · 내일 · 당월)</span>
             <span class="kpi-icon" style="background:var(--sky-soft);color:var(--sky)">📅</span>
           </div>
-          <div class="kpi-split-row">
+          <div class="kpi-split-row kpi-split-3">
             <button type="button" class="kpi-split-btn" data-goto-mtg-date="${esc(todayIso)}">
               <span class="kpi-split-label">금일 (${fmtMd(todayIso)})</span>
               <strong class="kpi-split-val">${todayMeetingsCount}건</strong>
@@ -814,6 +816,10 @@
             <button type="button" class="kpi-split-btn" data-goto-mtg-date="${esc(tomorrowIso)}">
               <span class="kpi-split-label">내일 (${fmtMd(tomorrowIso)})</span>
               <strong class="kpi-split-val">${tomorrowMeetingsCount}건</strong>
+            </button>
+            <button type="button" class="kpi-split-btn" data-goto="meetings">
+              <span class="kpi-split-label">당월 (${thisMonthShort})</span>
+              <strong class="kpi-split-val" style="color:var(--primary);">${thisMonthMeetingsCount}건</strong>
             </button>
           </div>
         </div>
