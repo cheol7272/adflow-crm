@@ -1198,14 +1198,13 @@
             <div class="card-sub">카톡/문자로 받은 미팅 양식을 그대로 붙여넣으면 항목이 자동 분리되고 구글 캘린더에 바로 연동됩니다.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
             <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
           </div>
         </div>
 
         <div class="ocr-layout">
           <div class="stack" style="gap:10px;">
-            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="지점명: 이문아이파크자이&#10;업체명: 파앤피파스타하우스&#10;담당자: 남성대표&#10;연락처: 0507-1307-6438 / 010-5133-6438&#10;방문시간: 12월 29일 화요일 오전 11시&#10;참고사항: 대당 6천원 안내">${esc(d.rawText || '')}</textarea>
+            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="미팅 텍스트를 여기에 붙여넣으세요.">${esc(d.rawText || '')}</textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석하여 우측에 채우기</button>
               <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
@@ -1216,19 +1215,19 @@
             <div class="form-grid">
               <div class="form-group">
                 <label>지점명</label>
-                <input class="input" name="branch" value="${esc(d.branch || '')}" placeholder="예: 이문아이파크자이" />
+                <input class="input" name="branch" value="${esc(d.branch || '')}" />
               </div>
               <div class="form-group">
                 <label>업체명 *</label>
-                <input class="input" name="company" required value="${esc(d.company || '')}" placeholder="예: 파앤피파스타하우스" />
+                <input class="input" name="company" required value="${esc(d.company || '')}" />
               </div>
               <div class="form-group">
                 <label>담당자</label>
-                <input class="input" name="contactName" value="${esc(d.contactName || '')}" placeholder="예: 남성대표" />
+                <input class="input" name="contactName" value="${esc(d.contactName || '')}" />
               </div>
               <div class="form-group">
                 <label>연락처</label>
-                <input class="input" name="phone" value="${esc(d.phone || '')}" placeholder="010-0000-0000" />
+                <input class="input" name="phone" value="${esc(d.phone || '')}" />
               </div>
               <div class="form-group">
                 <label>방문 날짜</label>
@@ -1250,7 +1249,7 @@
               </div>
               <div class="form-group full">
                 <label>참고사항 / 미팅 내용</label>
-                <textarea class="textarea" name="notes" placeholder="예: 대당 6천원 안내">${esc(d.notes || '')}</textarea>
+                <textarea class="textarea" name="notes">${esc(d.notes || '')}</textarea>
               </div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
