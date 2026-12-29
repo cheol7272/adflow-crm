@@ -1335,7 +1335,6 @@
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${state.meetingDate && state.meetingDate !== today ? `<button class="btn btn-sm btn-soft" data-action="clear-mtg-date">${esc(state.meetingDate)} → 오늘 보기</button>` : ''}
-          <button class="btn btn-sm btn-primary" data-action="open-meeting-input">미팅 등록</button>
         </div>
       </div>
 
@@ -1601,7 +1600,7 @@
 
     const subTabsHtml = `
       <div class="seg-toggle" style="margin-bottom:14px;">
-        <button type="button" class="seg-btn ${state.meetingSubTab !== 'input' ? 'active' : ''}" data-mtg-subtab="list">📅 캘린더 · 미팅 리스트</button>
+        <button type="button" class="seg-btn ${state.meetingSubTab !== 'input' ? 'active' : ''}" data-mtg-subtab="list">📅 미팅리스트</button>
         <button type="button" class="seg-btn ${state.meetingSubTab === 'input' ? 'active' : ''}" data-mtg-subtab="input">📝 미팅 등록</button>
       </div>
     `;
