@@ -1,0 +1,31 @@
+{
+  "name": "AdFlow 광고대행 CRM/ERP",
+  "short_name": "AdFlow",
+  "description": "광고 대행사 전용 고객관리(CRM), 견적서, 계약서 자동 추출, 광고 종료 알림 및 수금 관리(ERP) 앱",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f7fb",
+  "theme_color": "#3146e8",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
