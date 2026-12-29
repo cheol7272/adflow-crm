@@ -732,6 +732,11 @@
     });
 
     const thisMonth = todayStr().slice(0, 7);
+    const todayIso = todayStr();
+    const tomorrowIso = addDays(todayIso, 1);
+    const todayMeetingsCount = (db.meetings || []).filter((m) => extractDatePart(m.date) === todayIso).length;
+    const tomorrowMeetingsCount = (db.meetings || []).filter((m) => extractDatePart(m.date) === tomorrowIso).length;
+    const fmtMd = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`;
     const pendingPayments = (db.payments || []).filter((p) => p.status !== 'paid');
     const thisMonthDue = pendingPayments
       .filter((p) => (p.dueDate || '').startsWith(thisMonth))
@@ -786,6 +791,22 @@
           </div>
           <div class="kpi-value" style="color:${endingSoon.length ? 'var(--amber)' : 'inherit'}">${endingSoon.length}건</div>
           <div class="kpi-foot">기준일 D-${defaultAlertDays} 이내 캠페인</div>
+        </div>
+        <div class="kpi-card kpi-meeting-split">
+          <div class="kpi-top">
+            <span class="kpi-label">미팅 일정 (금일 · 내일)</span>
+            <span class="kpi-icon" style="background:var(--sky-soft);color:var(--sky)">📅</span>
+          </div>
+          <div class="kpi-split-row">
+            <button type="button" class="kpi-split-btn" data-goto-mtg-date="${esc(todayIso)}">
+              <span class="kpi-split-label">금일 (${fmtMd(todayIso)})</span>
+              <strong class="kpi-split-val">${todayMeetingsCount}건</strong>
+            </button>
+            <button type="button" class="kpi-split-btn" data-goto-mtg-date="${esc(tomorrowIso)}">
+              <span class="kpi-split-label">내일 (${fmtMd(tomorrowIso)})</span>
+              <strong class="kpi-split-val">${tomorrowMeetingsCount}건</strong>
+            </button>
+          </div>
         </div>
         <div class="kpi-card clickable" data-goto="payments">
           <div class="kpi-top">
@@ -1310,12 +1331,11 @@
           <button class="btn btn-sm" data-action="mtg-prev-month" title="이전 달">◀</button>
           <input type="month" class="month-label-input" id="mtgMonthInput" value="${esc(ym)}" />
           <button class="btn btn-sm" data-action="mtg-next-month" title="다음 달">▶</button>
-          <button class="btn btn-sm btn-soft" data-action="mtg-this-month">이번 달</button>
+          <button class="btn btn-sm" data-action="toggle-mtg-cal">${state.showMeetingCalendar ? '달력 접기' : '달력 펼치기'}</button>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${state.meetingDate && state.meetingDate !== today ? `<button class="btn btn-sm btn-soft" data-action="clear-mtg-date">${esc(state.meetingDate)} → 오늘 보기</button>` : ''}
-          <button class="btn btn-sm" data-action="toggle-mtg-cal">${state.showMeetingCalendar ? '달력 접기' : '달력 펼치기'}</button>
-          <button class="btn btn-sm btn-primary" data-action="open-meeting-input">＋ 신규미팅 입력</button>
+          <button class="btn btn-sm btn-primary" data-action="open-meeting-input">미팅 등록</button>
         </div>
       </div>
 
@@ -1582,7 +1602,7 @@
     const subTabsHtml = `
       <div class="seg-toggle" style="margin-bottom:14px;">
         <button type="button" class="seg-btn ${state.meetingSubTab !== 'input' ? 'active' : ''}" data-mtg-subtab="list">📅 캘린더 · 미팅 리스트</button>
-        <button type="button" class="seg-btn ${state.meetingSubTab === 'input' ? 'active' : ''}" data-mtg-subtab="input">📝 신규미팅 등록</button>
+        <button type="button" class="seg-btn ${state.meetingSubTab === 'input' ? 'active' : ''}" data-mtg-subtab="input">📝 미팅 등록</button>
       </div>
     `;
 
@@ -4774,6 +4794,15 @@
   function bindViewEvents() {
     const root = document.getElementById('viewContainer');
 
+    root.querySelectorAll('[data-goto-mtg-date]').forEach((el) => {
+      el.onclick = () => {
+        const dt = el.dataset.gotoMtgDate || todayStr();
+        state.meetingSubTab = 'list';
+        state.meetingMonth = dt.slice(0, 7);
+        state.meetingDate = dt === todayStr() ? '' : dt;
+        navigate('meetings');
+      };
+    });
     root.querySelectorAll('[data-goto]').forEach((el) => {
       el.onclick = () => navigate(el.dataset.goto);
     });
