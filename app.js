@@ -1454,13 +1454,14 @@
             <div class="card-sub">카톡/문자로 받은 미팅 양식을 그대로 붙여넣으면 항목이 자동 분리되고 구글 캘린더에 바로 연동됩니다.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-soft" data-action="sample-meeting-text">샘플 양식 넣기</button>
             <button class="btn btn-sm" data-action="export-all-ics">📅 전체 ICS 내보내기</button>
           </div>
         </div>
 
         <div class="ocr-layout">
           <div class="stack" style="gap:10px;">
-            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="미팅 텍스트를 여기에 붙여넣으세요. (여러 건을 빈 줄·구분선 또는 반복 양식으로 한 번에 붙여넣어도 자동 분류됩니다)">${esc(d.rawText || '')}</textarea>
+            <textarea class="textarea" id="meetingPasteInput" style="min-height:175px;font-size:13px;line-height:1.6;" placeholder="지점명 : &#10;업체명 : &#10;담당자 : &#10;연락처 : &#10;방문시간 :&#10;참고사항 :">${esc(d.rawText || '')}</textarea>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" data-action="parse-meeting-text">✨ 자동 분석 (다중 건 지원)</button>
               <button class="btn btn-sm" data-action="clear-meeting-draft">초기화</button>
@@ -4284,11 +4285,13 @@
           }
         }
         if (act === 'sample-meeting-text') {
-          const sample = `지점명: 이문아이파크자이\n업체명: 파앤피파스타하우스   \n담당자: 남성대표   \n연락처: 0507-1307-6438 / 010-5133-6438\n방문시간: 12월 29일 화요일 오전 11시\n참고사항: 대당 6천원 안내`;
-          state.meetingDraft = parseMeetingText(sample);
-          state.meetingDraft.outcome = '예정';
-          render();
-          toast('샘플 미팅 양식을 분석했습니다. 저장 후 구글 캘린더에 바로 추가해 보세요!', 'success');
+          const sample = `지점명 : \n업체명 : \n담당자 : \n연락처 : \n방문시간 :\n참고사항 :`;
+          const ta = document.getElementById('meetingPasteInput');
+          if (ta) {
+            ta.value = ta.value.trim() ? `${ta.value.trimEnd()}\n\n${sample}` : sample;
+            ta.focus();
+          }
+          toast('빈 미팅 양식을 입력창에 추가했습니다.', 'success');
         }
         if (act === 'parse-meeting-text') {
           const raw = document.getElementById('meetingPasteInput')?.value || '';
