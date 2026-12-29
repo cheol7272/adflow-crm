@@ -1280,11 +1280,12 @@
       const hasPositive = items.some((x) => x.outcome === '긍정' || x.outcome === '계약');
       const hasQuote = items.some((x) => x.outcome === '견적요청' || x.outcome === '추가제안');
       const hasLost = items.some((x) => x.outcome === '거절' || x.outcome === '실주');
+      const activeCalDate = state.meetingDate || today;
       const cls = [
         'cal-cell',
         dow === 0 ? 'sun' : dow === 6 ? 'sat' : '',
         iso === today ? 'today' : '',
-        state.meetingDate === iso ? 'selected' : ''
+        activeCalDate === iso ? 'selected' : ''
       ].filter(Boolean).join(' ');
       cells.push(`
         <button type="button" class="${cls}" data-mtg-cal-date="${iso}" title="${iso}${items.length ? ' · 미팅 ' + items.length + '건' : ''}">
@@ -1311,7 +1312,7 @@
           <button class="btn btn-sm btn-soft" data-action="mtg-this-month">이번 달</button>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${state.meetingDate ? `<button class="btn btn-sm btn-primary" data-action="clear-mtg-date">${esc(state.meetingDate)} 해제</button>` : ''}
+          ${state.meetingDate && state.meetingDate !== today ? `<button class="btn btn-sm btn-primary" data-action="clear-mtg-date">${esc(state.meetingDate)} → 오늘 보기</button>` : ''}
           <button class="btn btn-sm" data-action="toggle-mtg-cal">${state.showMeetingCalendar ? '달력 접기' : '달력 펼치기'}</button>
         </div>
       </div>
@@ -1349,7 +1350,7 @@
             <h3 class="card-title">🕒 ${esc(dateIso)} 시간대별 미팅 상세 (${sorted.length}건)</h3>
             <div class="card-sub">시간순으로 정렬된 해당 날짜 미팅 내역입니다</div>
           </div>
-          <button class="btn btn-sm" data-action="clear-mtg-date">전체 목록 보기</button>
+          <button class="btn btn-sm" data-action="clear-mtg-date">오늘 보기</button>
         </div>
         ${sorted.length === 0 ? `<div class="empty-state"><strong>${esc(dateIso)}에 등록된 미팅이 없습니다.</strong>아래 등록 폼에 미팅 내용을 입력해 추가해 보세요.</div>` : `
           <div class="stack" style="gap:10px;">
@@ -1547,10 +1548,13 @@
 
   function renderMeetings() {
     const db = state.db;
-    if (!state.meetingMonth) state.meetingMonth = todayStr().slice(0, 7);
+    const today = todayStr();
+    if (!state.meetingMonth) state.meetingMonth = today.slice(0, 7);
     const allMeetings = db.meetings || [];
+    const activeDate = state.meetingDate || today;
     const monthMeetings = allMeetings.filter((m) => extractDatePart(m.date).startsWith(state.meetingMonth));
-    const selectedDayMeetings = state.meetingDate ? allMeetings.filter((m) => extractDatePart(m.date) === state.meetingDate) : [];
+    const selectedDayMeetings = allMeetings.filter((m) => extractDatePart(m.date) === activeDate);
+    const hasSearch = Boolean(getActiveSearchQuery());
 
     const d = state.meetingDraft || {
       rawText: '',
@@ -1558,19 +1562,24 @@
       company: '',
       contactName: '',
       phone: '',
-      visitDate: state.meetingDate || todayStr(),
+      visitDate: activeDate,
       visitTime: '11:00',
       outcome: '예정',
       notes: ''
     };
     const meetings = allMeetings.filter((m) => {
       if (state.meetingOutcomeFilter !== 'all' && (m.outcome || '예정') !== state.meetingOutcomeFilter) return false;
+      if (!hasSearch && extractDatePart(m.date) !== activeDate) return false;
       return matchSearch(m.company, m.branch, m.contactName, m.phone, m.summary, m.notes);
-    }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    }).sort((a, b) => {
+      const da = extractDatePart(a.date), dbPart = extractDatePart(b.date);
+      if (da !== dbPart) return da.localeCompare(dbPart);
+      return extractTimePart(a.date).localeCompare(extractTimePart(b.date));
+    });
 
     return `
       ${renderMeetingCalendar(state.meetingMonth, monthMeetings)}
-      ${state.meetingDate ? renderMeetingDayTimeline(state.meetingDate, selectedDayMeetings) : ''}
+      ${state.meetingDate && state.meetingDate !== today ? renderMeetingDayTimeline(state.meetingDate, selectedDayMeetings) : ''}
 
       <div class="card" style="margin-bottom:18px;">
         <div class="card-header">
@@ -1655,6 +1664,15 @@
         ${renderMeetingMultiPreview()}
       </div>
 
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <div style="font-size:14px;font-weight:800;color:var(--text);">
+          ${hasSearch
+            ? `🔍 검색 결과 (${meetings.length}건 · 날짜·시간순)`
+            : `📅 ${esc(activeDate)}${activeDate === today ? ' (오늘)' : ''} 미팅 리스트 (${meetings.length}건 · 시간순)`}
+        </div>
+        ${!hasSearch && activeDate !== today ? `<button class="btn btn-sm" data-action="clear-mtg-date">오늘(${esc(today)}) 미팅 보기</button>` : ''}
+      </div>
+
       <div class="toolbar">
         <div class="chip-group">
           ${[['all', '전체'], ['예정', '예정'], ['긍정', '긍정'], ['견적요청', '견적요청'], ['추가제안', '추가제안'], ['거절', '거절'], ['계약', '계약']].map(([k, l]) => `
@@ -1666,7 +1684,7 @@
         </div>
       </div>
 
-      ${meetings.length === 0 ? `<div class="card"><div class="empty-state">등록된 미팅이 없습니다. 상단 입력창에 미팅 텍스트를 붙여넣어 보세요!</div></div>` : `
+      ${meetings.length === 0 ? `<div class="card"><div class="empty-state">${hasSearch ? '검색어와 일치하는 미팅이 없습니다.' : `<strong>${esc(activeDate)}${activeDate === today ? ' (오늘)' : ''}에 등록된 미팅이 없습니다.</strong><br/>달력에서 다른 날짜를 클릭하면 해당 날짜 미팅을 확인할 수 있습니다.`}</div></div>` : `
         <div class="entity-grid">
           ${meetings.map((m) => {
             const gcalUrl = buildGoogleCalendarUrl(m);
