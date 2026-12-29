@@ -6,7 +6,7 @@
 (function (global) {
   'use strict';
 
-  const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+  const SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file';
   const CLIENT_ID_KEY = 'luminos_gcal_client_id';
   const TOKEN_KEY = 'luminos_gcal_token';
   const EXPIRY_KEY = 'luminos_gcal_token_exp';
@@ -79,6 +79,16 @@
             return;
           }
           setToken(resp.access_token, resp.expires_in);
+          const grantedScope = String(resp.scope || '');
+          const hasDrive = !grantedScope || grantedScope.includes('drive.file');
+          if (hasDrive) {
+            localStorage.setItem('luminos_gcal_has_drive', '1');
+            if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
+              global.LuminosGDrive.setToken(resp.access_token, resp.expires_in);
+            }
+          } else {
+            localStorage.removeItem('luminos_gcal_has_drive');
+          }
           resolve(resp.access_token);
         }
       });
@@ -92,6 +102,10 @@
       try { global.google.accounts.oauth2.revoke(tok, () => {}); } catch { /* ignore */ }
     }
     setToken('', 0);
+    localStorage.removeItem('luminos_gcal_has_drive');
+    if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
+      global.LuminosGDrive.setToken('', 0);
+    }
   }
 
   function toRfc3339Seoul(dateTimeStr, addMinutes = 0) {
@@ -151,6 +165,10 @@
     });
     if (res.status === 401) {
       setToken('', 0);
+    localStorage.removeItem('luminos_gcal_has_drive');
+    if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
+      global.LuminosGDrive.setToken('', 0);
+    }
       throw new Error('GCAL_TOKEN_EXPIRED');
     }
     if (!res.ok) {
@@ -185,6 +203,10 @@
     });
     if (res.status === 401) {
       setToken('', 0);
+    localStorage.removeItem('luminos_gcal_has_drive');
+    if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
+      global.LuminosGDrive.setToken('', 0);
+    }
       throw new Error('GCAL_TOKEN_EXPIRED');
     }
     // 204 deleted, or 404/410 already removed
