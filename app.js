@@ -70,6 +70,32 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+  const renderCallBtn = (num) => {
+    const raw = String(num || '').trim();
+    const digits = raw.replace(/[^\d+]/g, '');
+    if (digits.length < 4) return '';
+    return `<a href="tel:${esc(digits)}" class="mini-action-btn mini-call-btn" title="${esc(raw)} 전화 걸기" aria-label="전화 걸기">📞</a>`;
+  };
+
+  const renderPhoneHtml = (phoneStr) => {
+    const s = String(phoneStr || '').trim();
+    if (!s) return '-';
+    const parts = s.split(/\s*[\/,]\s*/).filter(Boolean);
+    return parts.map((p) => `<span class="inline-contact">${esc(p)}${renderCallBtn(p)}</span>`).join(' / ');
+  };
+
+  const renderMailBtn = (emailStr) => {
+    const em = String(emailStr || '').trim();
+    if (!em || !em.includes('@')) return '';
+    return `<a href="mailto:${esc(em)}" class="mini-action-btn mini-mail-btn" title="${esc(em)} 메일 보내기" aria-label="메일 보내기">M</a>`;
+  };
+
+  const renderEmailHtml = (emailStr) => {
+    const em = String(emailStr || '').trim();
+    if (!em) return '-';
+    return `<span class="inline-contact">${esc(em)}${renderMailBtn(em)}</span>`;
+  };
+
   const won = (n) => {
     const num = Math.round(Number(n) || 0);
     return num.toLocaleString('ko-KR') + '원';
@@ -1101,7 +1127,7 @@
                 </div>
 
                 <div class="entity-meta">
-                  <div>📞 ${esc(l.phone || '-')} · ✉️ ${esc(l.email || '-')}</div>
+                  <div>${renderPhoneHtml(l.phone)} · ${renderEmailHtml(l.email)}</div>
                   <div>👤 담당: ${esc(l.owner || '-')} · 다음 일정: <strong>${esc(l.nextActionDate || '-')}</strong></div>
                   ${lastMtg ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">
                     <strong>최근 미팅(${esc(lastMtg.outcome || '완료')})</strong>: ${esc(lastMtg.summary).slice(0, 62)}${(lastMtg.summary || '').length > 62 ? '…' : ''}
@@ -1410,7 +1436,7 @@
                     </div>
                     <div style="font-size:12.5px;color:var(--text-secondary);">
                       ${m.contactName ? `👤 ${esc(m.contactName)}` : ''}
-                      ${m.phone ? ` · 📞 ${esc(m.phone)}` : ''}
+                      ${m.phone ? ` · ${renderPhoneHtml(m.phone)}` : ''}
                       ${m.type ? ` · ${esc(m.type)}` : ''}
                       ${m.gcalEventId ? ` <span class="badge badge-emerald" style="margin-left:4px;">캘린더 자동연동</span>` : ''}
                     </div>
@@ -1759,7 +1785,7 @@
                 <div class="entity-meta">
                   <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')} ${m.gcalEventId ? `<span class="badge badge-emerald">캘린더 자동연동</span>` : ''}</div>
                   ${m.contactName ? `<div>👤 담당자: ${esc(m.contactName)}</div>` : ''}
-                  ${m.phone ? `<div>📞 연락처: ${esc(m.phone)}</div>` : ''}
+                  ${m.phone ? `<div>연락처: ${renderPhoneHtml(m.phone)}</div>` : ''}
                   ${(m.notes || m.summary) ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">${esc(m.notes || m.summary)}</div>` : ''}
                 </div>
                 <div class="entity-actions">
@@ -1900,10 +1926,10 @@
                   <span class="badge badge-neutral">텍스트</span>
                 </div>
                 <div class="entity-meta">
-                  ${c.mobile ? `<div>📱 <a href="tel:${esc(c.mobile)}">${esc(c.mobile)}</a></div>` : ''}
-                  ${c.phone ? `<div>☎️ <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></div>` : ''}
+                  ${c.mobile ? `<div>📱 ${renderPhoneHtml(c.mobile)}</div>` : ''}
+                  ${c.phone ? `<div>☎️ ${renderPhoneHtml(c.phone)}</div>` : ''}
                   ${c.fax ? `<div>📠 ${esc(c.fax)}</div>` : ''}
-                  ${c.email ? `<div>✉️ <a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div>` : ''}
+                  ${c.email ? `<div>${renderEmailHtml(c.email)}</div>` : ''}
                   ${c.address ? `<div>📍 ${esc(c.address)}</div>` : ''}
                   ${c.website ? `<div>🌐 ${esc(c.website)}</div>` : ''}
                   ${c.notes ? `<div style="margin-top:3px;padding:6px 8px;background:var(--surface-alt);border-radius:7px;color:var(--text-secondary);">${esc(c.notes)}</div>` : ''}
@@ -2329,7 +2355,9 @@
                 </div>
                 <div class="entity-meta">
                   <div>계약일자: ${esc(c.signedDate || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
-                  ${c.companyPhone ? `<div>대표번호: ${esc(c.companyPhone)}</div>` : ''}
+                  ${c.companyPhone ? `<div>대표번호: ${renderPhoneHtml(c.companyPhone)}</div>` : ''}
+                  ${c.contactPhone ? `<div>담당자 연락처: ${renderPhoneHtml(c.contactPhone)}</div>` : ''}
+                  ${c.contactEmail ? `<div>이메일: ${renderEmailHtml(c.contactEmail)}</div>` : ''}
                   ${c.address ? `<div>주소: ${esc(c.address)}</div>` : ''}
                   <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}${c.contractPeriod ? ` (${esc(c.contractPeriod)})` : ''}</div>
                   ${c.monthlyAmount ? `<div>월광고비 (VAT포함): <strong>${won(c.monthlyAmount)}</strong></div>` : ''}
