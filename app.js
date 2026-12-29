@@ -2940,10 +2940,10 @@
       size: 'sm',
       bodyHtml: `
         <div class="quick-grid">
-          <button class="quick-tile" data-q="lead">
-            <div class="qt-icon">👤</div>
-            <div class="qt-title">예비 광고주 등록</div>
-            <div class="qt-desc">신규 영업 리드 추가</div>
+          <button class="quick-tile" data-q="contract">
+            <div class="qt-icon">📸</div>
+            <div class="qt-title">계약서 OCR 등록</div>
+            <div class="qt-desc">이미지 촬영 후 자동 추출</div>
           </button>
           <button class="quick-tile" data-q="meeting">
             <div class="qt-icon">📝</div>
@@ -2955,10 +2955,10 @@
             <div class="qt-title">견적서 작성</div>
             <div class="qt-desc">매체비·VAT 자동 계산</div>
           </button>
-          <button class="quick-tile" data-q="contract">
-            <div class="qt-icon">📸</div>
-            <div class="qt-title">계약서 OCR 등록</div>
-            <div class="qt-desc">이미지 촬영 후 자동 추출</div>
+          <button class="quick-tile" data-q="lead">
+            <div class="qt-icon">👤</div>
+            <div class="qt-title">예비 광고주 등록</div>
+            <div class="qt-desc">신규 영업 리드 추가</div>
           </button>
           <button class="quick-tile" data-q="campaign">
             <div class="qt-icon">📢</div>
