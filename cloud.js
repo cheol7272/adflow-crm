@@ -42,12 +42,60 @@
     return currentUser;
   }
 
-  async function signUp(email, password) {
+  async function signUp(email, password, displayName = '') {
     const sb = initClient();
     if (!sb) throw new Error('Supabase SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-    const { data, error } = await sb.auth.signUp({ email, password });
+    const opts = displayName ? { data: { display_name: displayName } } : undefined;
+    const { data, error } = await sb.auth.signUp({ email, password, options: opts });
     if (error) throw error;
     currentUser = data.session?.user || null;
+    return data;
+  }
+
+  async function getMyProfile() {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) return null;
+    const { data, error } = await sb
+      .from('user_profiles')
+      .select('*')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (error) throw error;
+    return data || null;
+  }
+
+  async function listAllProfiles() {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+    const { data, error } = await sb
+      .from('user_profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async function updateUserProfile(targetUserId, patch) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) throw new Error('로그인이 필요합니다.');
+    const payload = {
+      ...patch,
+      updated_at: new Date().toISOString()
+    };
+    if (patch.status === 'approved') {
+      payload.approved_by = user.id;
+      payload.approved_at = new Date().toISOString();
+    }
+    const { data, error } = await sb
+      .from('user_profiles')
+      .update(payload)
+      .eq('user_id', targetUserId)
+      .select()
+      .single();
+    if (error) throw error;
     return data;
   }
 
@@ -357,11 +405,12 @@
       bankAccount: s.bank_account,
       defaultAlertDays: Number(s.default_alert_days ?? 7),
       defaultFeeRate: Number(s.default_fee_rate ?? 0),
-      vatIncludedByDefault: Boolean(s.vat_included_by_default)
+      vatIncludedByDefault: Boolean(s.vat_included_by_default),
+      quoteTemplate: (s.quote_template && typeof s.quote_template === 'object') ? s.quote_template : {}
     } : {
       agencyName: '루미노미디어', ceoName: '', businessNumber: '', address: '',
       phone: '', email: 'ktemplar@kakao.com', bankAccount: '', defaultAlertDays: 7,
-      defaultFeeRate: 0, vatIncludedByDefault: true
+      defaultFeeRate: 0, vatIncludedByDefault: true, quoteTemplate: {}
     };
 
     const contracts = (ctrRes.data || []).map(fromRow.contracts);
@@ -416,7 +465,7 @@
     if (!sb || !user) throw new Error('로그인이 필요합니다.');
     const row = {
       user_id: user.id,
-      agency_name: settings.agencyName || '애드플로우 마케팅',
+      agency_name: settings.agencyName || '루미노미디어',
       ceo_name: settings.ceoName || '',
       business_number: settings.businessNumber || '',
       address: settings.address || '',
@@ -426,6 +475,7 @@
       default_alert_days: Number(settings.defaultAlertDays ?? 7),
       default_fee_rate: Number(settings.defaultFeeRate ?? 0),
       vat_included_by_default: Boolean(settings.vatIncludedByDefault),
+      quote_template: (settings.quoteTemplate && typeof settings.quoteTemplate === 'object') ? settings.quoteTemplate : {},
       updated_at: new Date().toISOString()
     };
     if (Array.isArray(dismissedAlerts)) row.dismissed_alerts = dismissedAlerts;
@@ -472,6 +522,9 @@
     isAvailable,
     getSessionUser,
     getUser: () => currentUser,
+    getMyProfile,
+    listAllProfiles,
+    updateUserProfile,
     signUp,
     signIn,
     signOut,
