@@ -438,6 +438,13 @@ a { color: var(--primary); text-decoration: none; }
   border: 1px solid var(--primary);
   letter-spacing: -0.02em;
 }
+.mini-map-btn {
+  background: #03C75A;
+  color: #fff !important;
+  border: 1px solid #02b350;
+  font-weight: 900;
+  margin-left: 3px;
+}
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1305,81 +1312,6 @@ body.auth-locked .content {
   .cal-cell { min-height: 44px; padding: 4px; border-radius: 7px; }
   .cal-day-num { font-size: 11px; }
   .cal-amt { font-size: 9px; }
-}
-
-/* Quote Months Selector & Additional Discount (%) Tab */
-.qt-period-box, .qt-discount-box {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: #fff;
-}
-.qt-discount-box {
-  background: #fffbeb;
-  border-color: #fde68a;
-}
-.qt-subpanel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: var(--text);
-  margin-bottom: 8px;
-}
-.qt-discount-badge {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-}
-.qt-discount-badge.has-discount {
-  color: #b91c1c;
-  background: #fee2e2;
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-.qt-chip-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.qt-chip-btn {
-  padding: 5px 11px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: #fff;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.14s ease;
-}
-.qt-chip-btn:hover {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.qt-chip-btn.active {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #fff;
-}
-.qt-discount-box .qt-chip-btn.active {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
-}
-.qt-inline-input-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
-  margin-left: 2px;
 }
 
 /* Print Layout for Quotations */
