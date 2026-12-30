@@ -3306,7 +3306,7 @@
             </div>
             <div class="form-group">
               <label>발신 이메일</label>
-              <input class="input" name="email" value="${esc(s.email || '')}" />
+              <input class="input" name="email" value="${esc(s.email || state.cloudUser?.email || '')}" placeholder="본인 이메일 입력" />
             </div>
             <div class="form-group">
               <label>입금 계좌 안내</label>
@@ -3332,7 +3332,7 @@
           </div>
           <div class="form-group">
             <label>Gemini API Key ${isLocalOrigin() ? '(로컬 서버 또는 브라우저 저장)' : '(현재 기기 브라우저에 안전 저장)'}</label>
-            <input type="password" class="input" id="geminiKeyInput" placeholder="${hasKey ? '•••••••• (새 키 입력 시 덮어씁니다)' : 'AIza... 형식의 API 키'}" />
+            <input type="password" class="input" id="geminiKeyInput" placeholder="${hasKey ? '•••••••• (새 키 입력 시 덮어씁니다)' : 'AQ. 또는 AIza... 형식의 API 키'}" />
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" data-action="save-gemini-key">API 키 저장</button>
@@ -3425,14 +3425,22 @@
         <div class="card stack">
           <div>
             <h3 class="card-title">📂 Google Drive 백업 & 데이터 관리</h3>
-            <div class="card-sub">내 구글 드라이브 <code>AdFlow_Backups</code> 폴더에 JSON/CSV 및 계약서 원본을 보관합니다.</div>
+            <div class="card-sub">
+              ${state.cloudUser?.email === 'cheol7272@gmail.com'
+                ? '내 구글 드라이브 <code>AdFlow_Backups</code> 폴더에 JSON/CSV 및 계약서·제안서 원본을 보관합니다.'
+                : '연결한 <strong>본인 Google Drive</strong>에 계약서·영상/포스터·제안서 폴더가 자동 생성되어 저장됩니다.'}
+            </div>
           </div>
           <div class="connect-url-box" style="padding:10px 12px;">
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--text-secondary);font-weight:700;">Google Drive 백업 폴더</div>
-              <div style="font-size:12.5px;font-weight:700;word-break:break-all;">AdFlow_Backups (연결됨)</div>
+              <div style="font-size:11px;color:var(--text-secondary);font-weight:700;">Google Drive 저장 위치</div>
+              <div style="font-size:12.5px;font-weight:700;word-break:break-all;">
+                ${state.cloudUser?.email === 'cheol7272@gmail.com' ? 'AdFlow_Backups (연결됨)' : '내 Google Drive (계정별 자동 생성)'}
+              </div>
             </div>
-            <a class="btn btn-sm btn-primary" href="${esc(window.AdFlowCloud?.config?.gdriveFolderUrl || '#')}" target="_blank" rel="noopener">드라이브 열기</a>
+            <a class="btn btn-sm btn-primary" href="${esc(state.cloudUser?.email === 'cheol7272@gmail.com' ? (window.AdFlowCloud?.config?.gdriveFolderUrl || 'https://drive.google.com/drive/my-drive') : 'https://drive.google.com/drive/my-drive')}" target="_blank" rel="noopener">
+              ${state.cloudUser?.email === 'cheol7272@gmail.com' ? '드라이브 열기' : '내 드라이브 열기'}
+            </a>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="export-json-backup">JSON 백업 다운로드</button>
@@ -3445,8 +3453,99 @@
             ` : ''}
           </div>
         </div>
+
+        <div class="card stack" style="grid-column:1 / -1;border-color:rgba(49,70,232,0.22);background:var(--surface-alt);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 class="card-title">📘 초기 세팅 가이드 & 바로가기 링크</h3>
+              <div class="card-sub">Google API(캘린더·드라이브·Gmail), AI OCR 키(AQ./AIza...), APK 다운로드 등 모든 세팅 방법과 공식 링크를 한곳에서 보고 따라할 수 있습니다.</div>
+            </div>
+            <button type="button" class="btn btn-primary" data-action="open-setup-guide">📘 세팅 방법 · 링크 보기</button>
+          </div>
+        </div>
       </div>
     `;
+  }
+
+  function openSetupGuideModal() {
+    openModal({
+      title: '📘 초기 세팅 가이드 & 바로가기 링크',
+      size: 'lg',
+      bodyHtml: `
+        <div class="stack" style="gap:14px;font-size:13px;line-height:1.65;">
+          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
+            <strong>1️⃣ Google API 3종 사용 설정 (무료 · 최초 1회)</strong>
+            <div style="color:var(--text-secondary);margin:4px 0 8px;">본인 Google Cloud 프로젝트에서 아래 3개 API를 각각 <strong>[사용]</strong>으로 켜주세요.</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-sm" href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console ↗</a>
+              <a class="btn btn-sm btn-soft" href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API ↗</a>
+              <a class="btn btn-sm btn-soft" href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Drive API ↗</a>
+              <a class="btn btn-sm btn-soft" href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API ↗</a>
+            </div>
+          </div>
+
+          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;">
+            <strong>2️⃣ OAuth 동의 화면 & 클라이언트 ID 발급</strong>
+            <ol style="margin:6px 0 8px;padding-left:18px;color:var(--text-secondary);">
+              <li><strong>OAuth 동의 화면</strong>에서 테스트 모드를 사용할 경우 가입자 이메일을 <strong>테스트 사용자</strong>에 추가하거나, 전체 공개 시 <strong>앱 게시(Publish app)</strong> 클릭</li>
+              <li><strong>사용자 인증 정보</strong> → <strong>+ 사용자 인증 정보 만들기 → OAuth 클라이언트 ID</strong> → 유형: <strong>웹 애플리케이션</strong></li>
+              <li><strong>승인된 JavaScript 원본</strong>에 아래 주소 2개를 추가:
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
+                  <code>https://cheol7272.github.io</code>
+                  <button type="button" class="btn btn-sm" data-copy-text="https://cheol7272.github.io" style="height:24px;padding:0 8px;font-size:11px;">복사</button>
+                  <code>http://localhost:8080</code>
+                  <button type="button" class="btn btn-sm" data-copy-text="http://localhost:8080" style="height:24px;padding:0 8px;font-size:11px;">복사</button>
+                </div>
+              </li>
+              <li>발급된 <code>.apps.googleusercontent.com</code> ID를 <strong>설정 → Calendar · Drive · Gmail 통합 연동</strong>에 저장 후 <strong>연결</strong> 클릭</li>
+            </ol>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-sm btn-soft" href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener">OAuth 동의 화면 ↗</a>
+              <a class="btn btn-sm btn-soft" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">OAuth 클라이언트 ID 관리 ↗</a>
+            </div>
+          </div>
+
+          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;">
+            <strong>3️⃣ 계약서 AI OCR 연동 (Gemini Vision · 무료 키)</strong>
+            <ol style="margin:6px 0 8px;padding-left:18px;color:var(--text-secondary);">
+              <li>아래 링크에서 Google AI Studio 로그인 → <strong>Create API key</strong> 클릭</li>
+              <li>발급된 키(최신 형식 <code>AQ.</code> 또는 기존 <code>AIza...</code> 모두 지원)를 복사</li>
+              <li><strong>설정 → 계약서 AI OCR 연동</strong> 칸에 붙여넣고 <strong>API 키 저장</strong> 클릭 (현재 기기 브라우저에만 안전 저장)</li>
+            </ol>
+            <a class="btn btn-sm btn-primary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio API 키 발급 ↗</a>
+          </div>
+
+          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;">
+            <strong>4️⃣ 본인 Google Drive · 발신 이메일 · 견적서 양식</strong>
+            <ul style="margin:6px 0 8px;padding-left:18px;color:var(--text-secondary);">
+              <li>모든 가입자는 <strong>본인 Google 계정</strong>의 드라이브·캘린더·Gmail을 독립적으로 사용합니다. (다른 사람 데이터/파일과 섞이지 않음)</li>
+              <li><strong>설정 → 대행사(공급자) 정보</strong>에서 본인 회사명·연락처·발신 이메일을 저장하세요.</li>
+              <li><strong>견적서 → 🎨 내 견적서 양식 설정</strong>에서 제목·색상·컬럼명·기본 비고를 내 계정 전용으로 수정할 수 있습니다.</li>
+              <li><strong>견적서 → 📎 제안서 관리</strong>에서 제안서 PDF/PPT를 본인 Google Drive에 추가하면 견적서 발송 시 첨부 선택이 가능합니다.</li>
+            </ul>
+            <a class="btn btn-sm btn-soft" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">내 Google Drive 열기 ↗</a>
+          </div>
+
+          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#fff;">
+            <strong>5️⃣ 안드로이드 APK & 매일 오전 8시 미팅 푸시 알림</strong>
+            <div style="color:var(--text-secondary);margin:4px 0 8px;">
+              앱을 닫아둔 상태에서도 미팅이 있는 날만 오전 8시 정각에 알림을 받으려면 APK v1.0.2를 설치하고 알림 권한을 허용해 주세요.
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.2/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.2 다운로드 ↗</a>
+              <a class="btn btn-sm" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 외부 웹 앱 주소 ↗</a>
+            </div>
+          </div>
+        </div>
+      `,
+      footerHtml: `<button class="btn btn-primary" id="mCloseGuide">확인</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCloseGuide').onclick = closeModal;
+        box.querySelectorAll('[data-copy-text]').forEach((b) => {
+          b.onclick = () => copyText(b.dataset.copyText, `복사했습니다: ${b.dataset.copyText}`);
+        });
+      }
+    });
   }
 
   function openAuthModal() {
@@ -4579,7 +4678,7 @@
           <div class="offer-notes-title">비고사항</div>
           <div>${esc(q.notes || '')}</div>
         </div>
-        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(agencyName)} ${esc(s.email || 'ktemplar@kakao.com')}${tpl.footerNote ? `<div style="margin-top:3px;color:#444;">${esc(tpl.footerNote)}</div>` : ''}</div>
+        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(agencyName)} ${esc(s.email || state.cloudUser?.email || '')}${tpl.footerNote ? `<div style="margin-top:3px;color:#444;">${esc(tpl.footerNote)}</div>` : ''}</div>
         ${renderApartmentListHtml(q.apartmentListText)}
       </div>
     `;
@@ -4619,7 +4718,7 @@
       '',
       `${agencyName} | 사업자번호 ${s.businessNumber || '688-25-02102'}`,
       `주소: ${s.address || '서울시 도봉구 도봉로 152가길 54, 3층'}`,
-      `연락처: ${s.phone || '1566-5872 / 010-3170-0072'} | 이메일: ${s.email || 'ktemplar@kakao.com'}`
+      `연락처: ${s.phone || '1566-5872 / 010-3170-0072'} | 이메일: ${s.email || state.cloudUser?.email || ''}`
     ].filter((v) => v !== undefined && v !== null).join('\n');
   }
 
@@ -4721,7 +4820,7 @@
         box.querySelector('#btnQtGmail').onclick = async () => {
           const s = state.db.settings || {};
           const agencyName = s.agencyName || '루미노미디어';
-          const senderEmail = (s.email || 'ktemplar@kakao.com').trim();
+          const senderEmail = (s.email || state.cloudUser?.email || 'ktemplar@kakao.com').trim();
           const selProps = getSelectedProposals();
           let recipient = (q.contactEmail || '').trim();
           if (!recipient) {
@@ -5670,6 +5769,7 @@
         if (act === 'quote-from-lead') openQuoteModal(null, (state.db.leads || []).find((x) => x.id === id));
         if (act === 'clear-card-draft') { state.cardDraft = null; render(); }
         if (act === 'edit-card') openCardEditModal((state.db.business_cards || []).find((x) => x.id === id));
+        if (act === 'open-setup-guide') openSetupGuideModal();
         if (act === 'open-quote-template') openQuoteTemplateModal();
         if (act === 'admin-refresh') {
           try {
