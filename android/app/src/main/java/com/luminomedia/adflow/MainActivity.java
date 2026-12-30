@@ -38,6 +38,9 @@ public class MainActivity extends AppCompatActivity {
     private SwipeRefreshLayout swipe;
     private ValueCallback<Uri[]> filePathCallback;
     private Uri cameraImageUri;
+    private String pendingOAuthState = null;
+    private String pendingTokenJs = null;
+    private boolean pageLoaded = false;
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
         registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -115,6 +118,61 @@ public class MainActivity extends AppCompatActivity {
                 String target = (url != null && !url.isEmpty()) ? url : APP_URL;
                 openInChromeOrBrowser(Uri.parse(target));
             });
+        }
+
+        @JavascriptInterface
+        public void startOAuthInBrowser(String clientId) {
+            runOnUiThread(() -> {
+                if (clientId == null || clientId.trim().isEmpty()) return;
+                String state = Long.toHexString(System.currentTimeMillis()) + Integer.toHexString(new java.security.SecureRandom().nextInt());
+                pendingOAuthState = state;
+                getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putString("oauth_state", state).apply();
+                String bridgeUrl = "https://cheol7272.github.io/adflow-crm/oauth-bridge.html?start=1&client_id="
+                    + Uri.encode(clientId.trim()) + "&state=" + Uri.encode(state);
+                openInChromeOrBrowser(Uri.parse(bridgeUrl));
+            });
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOAuthIntent(intent);
+    }
+
+    private void handleOAuthIntent(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri data = intent.getData();
+        if (!"luminomedia".equals(data.getScheme()) || !"oauth".equals(data.getHost())) return;
+        String token = data.getQueryParameter("access_token");
+        if (token == null || token.isEmpty()) return;
+
+        String receivedState = data.getQueryParameter("state");
+        String expectedState = pendingOAuthState != null
+            ? pendingOAuthState
+            : getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE).getString("oauth_state", null);
+        if (expectedState != null && !expectedState.isEmpty() && !expectedState.equals(receivedState)) {
+            return; // Ignore unmatched deep-link state
+        }
+        pendingOAuthState = null;
+        getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE).edit().remove("oauth_state").apply();
+
+        String expiresIn = data.getQueryParameter("expires_in");
+        if (expiresIn == null || expiresIn.isEmpty()) expiresIn = "3500";
+        String scope = data.getQueryParameter("scope");
+        if (scope == null) scope = "";
+
+        String safeTok = org.json.JSONObject.quote(token);
+        String safeExp = org.json.JSONObject.quote(expiresIn);
+        String safeScope = org.json.JSONObject.quote(scope);
+        String js = "if (window.LuminosGCal && window.LuminosGCal.receiveNativeToken) { window.LuminosGCal.receiveNativeToken(" + safeTok + ", " + safeExp + ", " + safeScope + "); }";
+
+        if (pageLoaded && webView != null) {
+            webView.postDelayed(() -> webView.evaluateJavascript(js, null), 250);
+        } else {
+            pendingTokenJs = js;
         }
     }
 
@@ -204,6 +262,12 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 swipe.setRefreshing(false);
+                pageLoaded = true;
+                if (pendingTokenJs != null) {
+                    String js = pendingTokenJs;
+                    pendingTokenJs = null;
+                    webView.postDelayed(() -> webView.evaluateJavascript(js, null), 600);
+                }
             }
 
             @Override
@@ -264,6 +328,7 @@ public class MainActivity extends AppCompatActivity {
 
         webView.loadUrl(APP_URL);
         webView.requestFocus();
+        handleOAuthIntent(getIntent());
     }
 
     private void openChooser(boolean allowCamera) {
