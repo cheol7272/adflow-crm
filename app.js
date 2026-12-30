@@ -26,8 +26,19 @@
     contracts: { title: '계약서 · OCR', sub: '계약서 이미지 자동 추출 및 원본 보관' },
     campaigns: { title: '광고 집행 · 알림', sub: '진행률 모니터링 및 종료 전 D-N 알림' },
     payments: { title: '수금 스케줄', sub: '회차별 입금 일정, 세금계산서, 연체 관리' },
+    admin: { title: '관리자 · 회원 승인', sub: '회원 가입 승인, 역할 부여 및 메뉴별 권한 관리' },
     settings: { title: '설정 · 클라우드', sub: 'Supabase 계정, Google Drive 백업, 공급자 정보' }
   };
+
+  const PERM_ITEMS = [
+    ['leads', '광고주'],
+    ['meetings', '미팅'],
+    ['quotes', '견적서'],
+    ['contracts', '계약서'],
+    ['campaigns', '캠페인'],
+    ['payments', '수금'],
+    ['proposals', '제안서']
+  ];
 
   const CHANNELS = ['네이버 검색광고', '네이버 쇼핑검색', '네이버 플레이스', '메타 광고', '인스타그램', '유튜브', '구글 GDN', '당근마켓', '카카오 모먼트', '틱톡'];
 
@@ -55,6 +66,9 @@
     meetingSubTab: 'list',
     cloudMode: false,
     cloudUser: null,
+    profile: null,
+    adminUsers: [],
+    adminFilter: 'all',
     serverInfo: null,
     db: null,
     version: 0,
@@ -241,6 +255,76 @@
     return Boolean(window.AdFlowCloud && window.AdFlowCloud.isAvailable());
   }
 
+  function isAdminUser() {
+    return Boolean(state.cloudMode && state.profile && state.profile.role === 'admin' && state.profile.status === 'approved');
+  }
+
+  function hasPermission(key) {
+    if (!state.cloudMode || !state.profile) return true;
+    if (state.profile.role === 'admin') return true;
+    const perms = state.profile.permissions || {};
+    return perms[key] !== false;
+  }
+
+  function syncPermissionNav() {
+    const adminBtn = document.getElementById('navAdmin');
+    if (adminBtn) adminBtn.classList.toggle('hidden', !isAdminUser());
+    const pendingBadge = document.getElementById('badgeAdminPending');
+    if (pendingBadge) {
+      const pendingCnt = (state.adminUsers || []).filter((u) => u.status === 'pending').length;
+      pendingBadge.textContent = pendingCnt;
+      pendingBadge.classList.toggle('hidden', !isAdminUser() || pendingCnt === 0);
+    }
+    const permKeys = ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'];
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      const v = btn.dataset.view;
+      if (permKeys.includes(v)) {
+        btn.classList.toggle('hidden', !hasPermission(v));
+      }
+    });
+  }
+
+  function renderPendingApprovalScreen(profile) {
+    closeModal();
+    document.body.classList.add('auth-locked');
+    const container = document.getElementById('viewContainer');
+    const status = profile?.status || 'pending';
+    const isRejected = status === 'rejected';
+    const isSuspended = status === 'suspended';
+    const title = isRejected ? '가입 승인이 거절되었습니다' : (isSuspended ? '이용이 정지된 계정입니다' : '관리자 승인 대기 중입니다');
+    const badgeCls = (isRejected || isSuspended) ? 'badge-rose' : 'badge-amber';
+    const badgeTxt = isRejected ? '거절됨' : (isSuspended ? '이용 정지' : '승인 대기');
+    container.innerHTML = `
+      <div class="login-card" style="text-align:center;">
+        <img src="./luminos-logo.png" alt="LUMINOS Media" class="login-logo" />
+        <div><span class="badge ${badgeCls}" style="font-size:12.5px;padding:4px 12px;">${badgeTxt}</span></div>
+        <h2 style="margin:6px 0 0;font-size:18px;font-weight:800;">${title}</h2>
+        <div style="font-size:13px;color:var(--text-secondary);line-height:1.65;">
+          계정: <strong>${esc(state.cloudUser?.email || profile?.email || '')}</strong><br/>
+          ${isRejected || isSuspended
+            ? '자세한 내용은 관리자에게 문의해 주세요.'
+            : '신규 회원가입 계정은 <strong>관리자 승인</strong> 완료 후 이용하실 수 있습니다.<br/>승인 후 각 계정별 독립된 DB 공간이 열립니다.'}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;width:100%;margin-top:6px;">
+          <button type="button" class="btn btn-primary btn-block" id="btnRefreshApproval">🔄 승인 상태 다시 확인</button>
+          <button type="button" class="btn btn-block" id="btnPendingLogout">로그아웃</button>
+        </div>
+      </div>
+    `;
+    const refBtn = container.querySelector('#btnRefreshApproval');
+    if (refBtn) refBtn.onclick = () => loadAll(true);
+    const outBtn = container.querySelector('#btnPendingLogout');
+    if (outBtn) {
+      outBtn.onclick = async () => {
+        await window.AdFlowCloud.signOut();
+        state.cloudMode = false;
+        state.cloudUser = null;
+        state.profile = null;
+        renderLoginScreen();
+      };
+    }
+  }
+
   function renderLoginScreen(initError = '') {
     closeModal();
     document.body.classList.add('auth-locked');
@@ -266,6 +350,12 @@
             <button type="button" class="btn btn-primary btn-block" id="btnRetryCloud">🔄 다시 연결하기</button>
           ` : `
             <form id="fsAuthForm" class="stack" style="gap:12px;">
+              ${mode === 'signup' ? `
+                <div class="form-group">
+                  <label>이름 / 소속</label>
+                  <input type="text" class="input" name="displayName" placeholder="예: 홍길동 (영업팀)" />
+                </div>
+              ` : ''}
               <div class="form-group">
                 <label>이메일</label>
                 <input type="email" class="input" name="email" autocomplete="email" inputmode="email" required placeholder="name@example.com" />
@@ -274,9 +364,10 @@
                 <label>비밀번호 (6자 이상)</label>
                 <input type="password" class="input" name="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="6" placeholder="••••••••" />
               </div>
+              ${mode === 'signup' ? `<div class="help-text" style="text-align:center;">회원가입 후 <strong>관리자 승인</strong>을 받아야 이용할 수 있습니다.</div>` : ''}
               <div id="fsAuthMsg" style="font-size:12.5px;color:var(--rose);min-height:16px;">${esc(initError)}</div>
               <button type="submit" class="btn btn-primary btn-block" style="height:44px;font-size:14.5px;">
-                ${mode === 'login' ? '로그인' : '새 계정 만들기'}
+                ${mode === 'login' ? '로그인' : '가입 승인 요청'}
               </button>
             </form>
           `}
@@ -306,14 +397,13 @@
               toast('로그인 완료!', 'success');
               await loadAll(true);
             } else {
-              const res = await window.AdFlowCloud.signUp(fd.get('email').trim(), fd.get('password'));
+              const res = await window.AdFlowCloud.signUp(fd.get('email').trim(), fd.get('password'), (fd.get('displayName') || '').trim());
               if (res.session) {
-                document.body.classList.remove('auth-locked');
-                toast('회원가입 및 로그인 완료!', 'success');
+                toast('가입 요청 완료! 관리자 승인 후 이용하실 수 있습니다.', 'success');
                 await loadAll(true);
               } else {
                 msg.style.color = 'var(--emerald)';
-                msg.textContent = '인증 메일을 보냈습니다! 이메일의 확인 링크를 누른 뒤 로그인하세요.';
+                msg.textContent = '가입 요청 접수! 이메일 인증 및 관리자 승인 완료 후 로그인하세요.';
                 btn.disabled = false;
               }
             }
@@ -336,16 +426,34 @@
       if (sdkOk && window.AdFlowCloud && window.AdFlowCloud.isAvailable()) {
         const user = await window.AdFlowCloud.getSessionUser();
         if (user) {
-          document.body.classList.remove('auth-locked');
           state.cloudMode = true;
           state.cloudUser = user;
+          let profile = null;
+          try {
+            profile = await window.AdFlowCloud.getMyProfile();
+          } catch { profile = null; }
+          state.profile = profile;
+          if (!profile || profile.status !== 'approved') {
+            setSyncStatus(true);
+            updateCloudButton();
+            syncPermissionNav();
+            renderPendingApprovalScreen(profile);
+            return;
+          }
+          document.body.classList.remove('auth-locked');
           state.db = await window.AdFlowCloud.loadAll();
           state.version = Number(state.db.version || 1);
+          if (profile.role === 'admin') {
+            try { state.adminUsers = await window.AdFlowCloud.listAllProfiles(); } catch { state.adminUsers = []; }
+          } else {
+            state.adminUsers = [];
+          }
           if (!state.serverInfo && isLocalOrigin()) {
             state.serverInfo = await api('/api/info').catch(() => null);
           }
           setSyncStatus(true);
           updateCloudButton();
+          syncPermissionNav();
           syncTabSearchBar();
           updateBadges();
           render();
@@ -829,6 +937,11 @@
   // ---------- Navigation ----------
   function navigate(view) {
     if (!VIEW_META[view]) view = 'dashboard';
+    if (view === 'admin' && !isAdminUser()) view = 'dashboard';
+    if (['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'].includes(view) && !hasPermission(view)) {
+      toast('이 메뉴에 대한 접근 권한이 없습니다. 관리자에게 문의하세요.', 'warn');
+      view = 'dashboard';
+    }
     state.view = view;
     document.querySelectorAll('[data-view]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === view);
@@ -852,6 +965,7 @@
       case 'contracts': container.innerHTML = renderContracts(); break;
       case 'campaigns': container.innerHTML = renderCampaigns(); break;
       case 'payments': container.innerHTML = renderPayments(); break;
+      case 'admin': container.innerHTML = renderAdmin(); break;
       case 'settings': container.innerHTML = renderSettings(); break;
     }
     bindViewEvents();
@@ -1923,7 +2037,7 @@
       <div class="seg-toggle" style="margin-bottom:14px;">
         <button type="button" class="seg-btn ${state.quoteSubTab === 'quotes' ? 'active' : ''}" data-quote-subtab="quotes">📄 견적서 목록 (${qCnt})</button>
         <button type="button" class="seg-btn ${state.quoteSubTab === 'cards' ? 'active' : ''}" data-quote-subtab="cards">📇 명함 관리 · OCR (${cCnt})</button>
-        <button type="button" class="seg-btn ${state.quoteSubTab === 'proposals' ? 'active' : ''}" data-quote-subtab="proposals">📎 제안서 관리 (${pCnt})</button>
+        ${hasPermission('proposals') ? `<button type="button" class="seg-btn ${state.quoteSubTab === 'proposals' ? 'active' : ''}" data-quote-subtab="proposals">📎 제안서 관리 (${pCnt})</button>` : ''}
       </div>
     `;
   }
@@ -2262,6 +2376,7 @@
           `).join('')}
         </div>
         <div class="toolbar-actions">
+          <button class="btn" data-action="open-quote-template">🎨 내 견적서 양식 설정</button>
           <button class="btn btn-primary" data-action="new-quote">+ 새 견적서 작성</button>
         </div>
       </div>
@@ -2914,6 +3029,137 @@
     `;
   }
 
+  // ---------- ⑥-B Admin Member Approval & Permissions View ----------
+  function renderAdmin() {
+    if (!isAdminUser()) {
+      return `<div class="card"><div class="empty-state">관리자 권한이 필요합니다.</div></div>`;
+    }
+    const all = state.adminUsers || [];
+    const pendingCnt = all.filter((u) => u.status === 'pending').length;
+    const approvedCnt = all.filter((u) => u.status === 'approved').length;
+    const adminCnt = all.filter((u) => u.role === 'admin' && u.status === 'approved').length;
+    const blockedCnt = all.filter((u) => u.status === 'rejected' || u.status === 'suspended').length;
+    const list = all.filter((u) => {
+      if (state.adminFilter === 'pending') return u.status === 'pending';
+      if (state.adminFilter === 'approved') return u.status === 'approved';
+      if (state.adminFilter === 'admin') return u.role === 'admin' && u.status === 'approved';
+      if (state.adminFilter === 'blocked') return u.status === 'rejected' || u.status === 'suspended';
+      return true;
+    });
+
+    const statusBadge = (st) => {
+      if (st === 'approved') return '<span class="badge badge-emerald">승인됨</span>';
+      if (st === 'pending') return '<span class="badge badge-amber">승인 대기</span>';
+      if (st === 'rejected') return '<span class="badge badge-rose">거절됨</span>';
+      if (st === 'suspended') return '<span class="badge badge-rose">정지됨</span>';
+      return `<span class="badge badge-neutral">${esc(st)}</span>`;
+    };
+
+    return `
+      <div class="card" style="margin-bottom:16px;background:var(--primary-soft);border-color:rgba(49,70,232,0.2);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="font-size:13px;line-height:1.55;">
+            <strong>🔒 계정별 독립 DB 보안 적용됨:</strong> 모든 회원 데이터(광고주·미팅·견적·계약·캠페인·수금·제안서)는 <strong>각 계정 본인만</strong> 열람·수정할 수 있으며, 미승인/정지 계정은 DB 접근이 완전히 차단됩니다.
+          </div>
+          <button class="btn btn-sm btn-primary" data-action="admin-refresh">🔄 목록 새로고침</button>
+        </div>
+      </div>
+
+      <section class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">
+        <div class="kpi-card clickable" data-admin-filter="pending">
+          <div class="kpi-top"><span class="kpi-label">승인 대기</span><span class="kpi-icon" style="background:var(--amber-soft);color:var(--amber)">⏳</span></div>
+          <div class="kpi-value" style="color:${pendingCnt ? 'var(--amber)' : 'inherit'}">${pendingCnt}명</div>
+        </div>
+        <div class="kpi-card clickable" data-admin-filter="approved">
+          <div class="kpi-top"><span class="kpi-label">승인 완료</span><span class="kpi-icon" style="background:var(--emerald-soft);color:var(--emerald)">✅</span></div>
+          <div class="kpi-value">${approvedCnt}명</div>
+        </div>
+        <div class="kpi-card clickable" data-admin-filter="admin">
+          <div class="kpi-top"><span class="kpi-label">관리자</span><span class="kpi-icon" style="background:var(--primary-soft);color:var(--primary)">🛡️</span></div>
+          <div class="kpi-value">${adminCnt}명</div>
+        </div>
+        <div class="kpi-card clickable" data-admin-filter="blocked">
+          <div class="kpi-top"><span class="kpi-label">거절 / 정지</span><span class="kpi-icon" style="background:var(--rose-soft);color:var(--rose)">🚫</span></div>
+          <div class="kpi-value">${blockedCnt}명</div>
+        </div>
+      </section>
+
+      <div class="toolbar">
+        <div class="chip-group">
+          ${[['all', `전체 (${all.length})`], ['pending', `승인 대기 (${pendingCnt})`], ['approved', `승인 완료 (${approvedCnt})`], ['admin', `관리자 (${adminCnt})`], ['blocked', `거절/정지 (${blockedCnt})`]].map(([k, l]) => `
+            <button class="chip ${state.adminFilter === k ? 'active' : ''}" data-admin-filter="${k}">${l}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      ${list.length === 0 ? `<div class="card"><div class="empty-state">조건에 해당하는 계정이 없습니다.</div></div>` : `
+        <div class="stack" style="gap:12px;">
+          ${list.map((u) => {
+            const isMe = u.user_id === state.cloudUser?.id;
+            const perms = u.permissions || {};
+            return `
+              <div class="card" data-admin-card="${esc(u.user_id)}">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong style="font-size:15px;">${esc(u.display_name || u.email)}</strong>
+                      ${isMe ? '<span class="badge badge-primary">내 계정</span>' : ''}
+                      ${u.role === 'admin' ? '<span class="badge badge-purple">관리자</span>' : '<span class="badge badge-neutral">일반 사용자</span>'}
+                      ${statusBadge(u.status)}
+                    </div>
+                    <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">
+                      ${esc(u.email)} · 가입일 ${esc(String(u.created_at || '').slice(0, 10))}
+                      ${u.approved_at ? ` · 승인일 ${esc(String(u.approved_at).slice(0, 10))}` : ''}
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${u.status === 'pending' ? `
+                      <button class="btn btn-sm btn-emerald" data-action="admin-set-status" data-uid="${esc(u.user_id)}" data-status="approved">✅ 승인</button>
+                      <button class="btn btn-sm btn-danger" data-action="admin-set-status" data-uid="${esc(u.user_id)}" data-status="rejected">❌ 거절</button>
+                    ` : ''}
+                    ${u.status === 'approved' && !isMe ? `
+                      <button class="btn btn-sm btn-danger" data-action="admin-set-status" data-uid="${esc(u.user_id)}" data-status="suspended">⏸️ 정지</button>
+                    ` : ''}
+                    ${(u.status === 'rejected' || u.status === 'suspended') ? `
+                      <button class="btn btn-sm btn-emerald" data-action="admin-set-status" data-uid="${esc(u.user_id)}" data-status="approved">🔄 재승인</button>
+                    ` : ''}
+                  </div>
+                </div>
+
+                <div class="form-grid" style="margin-bottom:10px;">
+                  <div class="form-group">
+                    <label>역할 (Role)</label>
+                    <select class="select" data-af="role" ${isMe ? 'disabled' : ''}>
+                      <option value="user" ${u.role !== 'admin' ? 'selected' : ''}>일반 사용자 (user)</option>
+                      <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>관리자 (admin)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label>소속 / 메모</label>
+                    <input class="input" data-af="notes" value="${esc(u.notes || '')}" placeholder="예: 영업 1팀, 파트너사" />
+                  </div>
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;background:var(--surface-alt);border-radius:10px;border:1px solid var(--border);">
+                  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12.5px;">
+                    <strong style="color:var(--text-secondary);">허용 메뉴:</strong>
+                    ${PERM_ITEMS.map(([k, lbl]) => `
+                      <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                        <input type="checkbox" data-perm="${k}" ${perms[k] !== false ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : ''} />
+                        <span>${lbl}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                  <button class="btn btn-sm btn-primary" data-action="admin-save-user" data-uid="${esc(u.user_id)}">권한 저장</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `}
+    `;
+  }
+
   // ---------- ⑦ Settings & Mobile Connect View ----------
   function renderSettings() {
     const s = state.db.settings || {};
@@ -3026,7 +3272,8 @@
               <input type="number" class="input" name="defaultAlertDays" value="${esc(s.defaultAlertDays ?? 7)}" min="1" max="60" />
             </div>
           </div>
-          <div style="display:flex;justify-content:flex-end;">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-soft" data-action="open-quote-template">🎨 내 견적서 양식 설정</button>
             <button type="submit" class="btn btn-primary">설정 저장</button>
           </div>
         </form>
@@ -3700,6 +3947,140 @@
     return (n < 0 ? '마이너스 ' : '') + out;
   }
 
+  function getMyQuoteTemplate() {
+    const saved = (state.db?.settings?.quoteTemplate && typeof state.db.settings.quoteTemplate === 'object')
+      ? state.db.settings.quoteTemplate
+      : {};
+    return {
+      docTitle: saved.docTitle || '견 적 서',
+      docSubtitle: saved.docSubtitle || 'OFFER',
+      defaultSubtitle: saved.defaultSubtitle || '단가 견적',
+      sectionTitle: saved.sectionTitle || '홍보비용',
+      themeColor: saved.themeColor || '#1d317a',
+      defaultPaymentTerms: saved.defaultPaymentTerms || 'VAT 포함',
+      defaultValidDays: Number(saved.defaultValidDays || 14),
+      defaultNotes: saved.defaultNotes || '',
+      footerNote: saved.footerNote || '',
+      cols: {
+        col1: saved.cols?.col1 || '지점',
+        col2: saved.cols?.col2 || '매체명',
+        col3: saved.cols?.col3 || '규격',
+        col4: saved.cols?.col4 || '기간(월)',
+        col5: saved.cols?.col5 || '단가',
+        col6: saved.cols?.col6 || '합계',
+        col7: saved.cols?.col7 || '비고'
+      }
+    };
+  }
+
+  function openQuoteTemplateModal() {
+    const t = getMyQuoteTemplate();
+    openModal({
+      title: '🎨 내 견적서 양식 설정 (개인별 독립 적용)',
+      size: 'lg',
+      bodyHtml: `
+        <form id="qtTplForm" class="stack">
+          <div style="font-size:12.5px;color:var(--text-secondary);">
+            여기서 변경한 견적서 양식과 기본 문구는 <strong>내 계정에만</strong> 적용됩니다. 다른 사용자의 견적서 양식에는 영향을 주지 않습니다.
+          </div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>상단 제목</label>
+              <input class="input" name="docTitle" value="${esc(t.docTitle)}" placeholder="견 적 서" />
+            </div>
+            <div class="form-group">
+              <label>영문 부제</label>
+              <input class="input" name="docSubtitle" value="${esc(t.docSubtitle)}" placeholder="OFFER" />
+            </div>
+            <div class="form-group">
+              <label>기본 구분 문구</label>
+              <input class="input" name="defaultSubtitle" value="${esc(t.defaultSubtitle)}" placeholder="단가 견적" />
+            </div>
+            <div class="form-group">
+              <label>항목 섹션 제목</label>
+              <input class="input" name="sectionTitle" value="${esc(t.sectionTitle)}" placeholder="홍보비용" />
+            </div>
+            <div class="form-group">
+              <label>강조 테마 색상</label>
+              <select class="select" name="themeColor">
+                <option value="#1d317a" ${t.themeColor === '#1d317a' ? 'selected' : ''}>네이비 블루 (기본)</option>
+                <option value="#3146e8" ${t.themeColor === '#3146e8' ? 'selected' : ''}>로열 블루</option>
+                <option value="#0f766e" ${t.themeColor === '#0f766e' ? 'selected' : ''}>에메랄드 틸</option>
+                <option value="#334155" ${t.themeColor === '#334155' ? 'selected' : ''}>슬레이트 그레이</option>
+                <option value="#111827" ${t.themeColor === '#111827' ? 'selected' : ''}>클래식 블랙</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>기본 유효기간 (일)</label>
+              <input type="number" class="input" name="defaultValidDays" value="${esc(t.defaultValidDays)}" min="1" max="365" />
+            </div>
+            <div class="form-group full">
+              <label>기본 결제/포함 안내</label>
+              <input class="input" name="defaultPaymentTerms" value="${esc(t.defaultPaymentTerms)}" placeholder="VAT 포함" />
+            </div>
+          </div>
+          <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:10px;padding:12px;">
+            <div style="font-size:12.5px;font-weight:750;margin-bottom:8px;">항목 표 컬럼명 커스터마이징 (7개 열)</div>
+            <div class="form-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">
+              <div class="form-group"><label>1열</label><input class="input" name="col1" value="${esc(t.cols.col1)}" /></div>
+              <div class="form-group"><label>2열</label><input class="input" name="col2" value="${esc(t.cols.col2)}" /></div>
+              <div class="form-group"><label>3열</label><input class="input" name="col3" value="${esc(t.cols.col3)}" /></div>
+              <div class="form-group"><label>4열</label><input class="input" name="col4" value="${esc(t.cols.col4)}" /></div>
+              <div class="form-group"><label>5열</label><input class="input" name="col5" value="${esc(t.cols.col5)}" /></div>
+              <div class="form-group"><label>6열 (금액)</label><input class="input" name="col6" value="${esc(t.cols.col6)}" /></div>
+              <div class="form-group"><label>7열</label><input class="input" name="col7" value="${esc(t.cols.col7)}" /></div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>기본 비고사항 (새 견적서 작성 시 자동 입력)</label>
+            <textarea class="textarea" name="defaultNotes" placeholder="자주 쓰는 안내 문구를 입력해 두세요.">${esc(t.defaultNotes)}</textarea>
+          </div>
+          <div class="form-group">
+            <label>하단 감사/안내 문구 (선택)</label>
+            <input class="input" name="footerNote" value="${esc(t.footerNote)}" placeholder="예: 귀사의 무궁한 발전을 기원합니다." />
+          </div>
+        </form>
+      `,
+      footerHtml: `<button class="btn" id="mCancel">취소</button><button class="btn btn-primary" id="mSaveTpl">양식 저장</button>`,
+      onMount: (box) => {
+        box.querySelector('#mCancel').onclick = closeModal;
+        box.querySelector('#mSaveTpl').onclick = async () => {
+          const fd = new FormData(box.querySelector('#qtTplForm'));
+          const tpl = {
+            docTitle: (fd.get('docTitle') || '견 적 서').trim(),
+            docSubtitle: (fd.get('docSubtitle') || '').trim(),
+            defaultSubtitle: (fd.get('defaultSubtitle') || '단가 견적').trim(),
+            sectionTitle: (fd.get('sectionTitle') || '홍보비용').trim(),
+            themeColor: fd.get('themeColor') || '#1d317a',
+            defaultPaymentTerms: (fd.get('defaultPaymentTerms') || 'VAT 포함').trim(),
+            defaultValidDays: Math.max(1, toNum(fd.get('defaultValidDays')) || 14),
+            defaultNotes: (fd.get('defaultNotes') || '').trim(),
+            footerNote: (fd.get('footerNote') || '').trim(),
+            cols: {
+              col1: (fd.get('col1') || '지점').trim(),
+              col2: (fd.get('col2') || '매체명').trim(),
+              col3: (fd.get('col3') || '규격').trim(),
+              col4: (fd.get('col4') || '기간(월)').trim(),
+              col5: (fd.get('col5') || '단가').trim(),
+              col6: (fd.get('col6') || '합계').trim(),
+              col7: (fd.get('col7') || '비고').trim()
+            }
+          };
+          const nextSettings = { ...(state.db.settings || {}), quoteTemplate: tpl };
+          if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
+            await window.AdFlowCloud.saveSettings(nextSettings, state.db.dismissedAlerts || []);
+          } else {
+            await api('/api/settings', { method: 'PUT', body: JSON.stringify(nextSettings) });
+          }
+          state.db.settings = nextSettings;
+          closeModal();
+          toast('내 견적서 양식을 저장했습니다!', 'success');
+          render();
+        };
+      }
+    });
+  }
+
   function calcVatBreakdown(totalVatIncluded) {
     const total = Math.round(toNum(totalVatIncluded));
     const supply = Math.round(total / 1.1);
@@ -3708,6 +4089,7 @@
   }
 
   function openQuoteModal(existing = null, fromLead = null) {
+    const tpl = getMyQuoteTemplate();
     const normalizeItem = (it) => ({
       branch: it.branch || '',
       name: it.name || '',
@@ -3730,12 +4112,12 @@
       contactEmail: fromLead?.email || '',
       contactPhone: fromLead?.phone || '',
       contactFax: '',
-      quoteSubtitle: '단가 견적',
+      quoteSubtitle: tpl.defaultSubtitle || '단가 견적',
       title: fromLead ? `${fromLead.company} 광고 견적` : '',
       issueDate: todayStr(),
-      validUntil: addDays(todayStr(), 14),
+      validUntil: addDays(todayStr(), tpl.defaultValidDays || 14),
       adPeriod: '',
-      paymentTerms: 'VAT 포함',
+      paymentTerms: tpl.defaultPaymentTerms || 'VAT 포함',
       status: 'draft',
       vatIncluded: true,
       discount: 0,
@@ -3743,18 +4125,18 @@
         { branch: '', name: '', spec: '', period: '', unitPrice: '', amount: 0, note: '' }
       ],
       apartmentListText: '',
-      notes: ''
+      notes: tpl.defaultNotes || ''
     };
 
     const renderItemsHtml = () => q.items.map((it, idx) => `
       <tr data-row="${idx}">
-        <td style="width:90px;"><input class="input" data-f="branch" value="${esc(it.branch || '')}" placeholder="지점" /></td>
-        <td style="width:105px;"><input class="input" data-f="name" value="${esc(it.name || '')}" placeholder="매체명" /></td>
-        <td style="width:68px;"><input class="input" data-f="spec" value="${esc(it.spec || '')}" placeholder="규격" /></td>
-        <td style="width:68px;"><input class="input" data-f="period" value="${esc(it.period || '')}" placeholder="기간" /></td>
-        <td style="width:110px;"><input class="input" data-f="unitPrice" value="${esc(it.unitPrice ?? '')}" placeholder="단가" /></td>
+        <td style="width:90px;"><input class="input" data-f="branch" value="${esc(it.branch || '')}" placeholder="${esc(tpl.cols.col1)}" /></td>
+        <td style="width:105px;"><input class="input" data-f="name" value="${esc(it.name || '')}" placeholder="${esc(tpl.cols.col2)}" /></td>
+        <td style="width:68px;"><input class="input" data-f="spec" value="${esc(it.spec || '')}" placeholder="${esc(tpl.cols.col3)}" /></td>
+        <td style="width:68px;"><input class="input" data-f="period" value="${esc(it.period || '')}" placeholder="${esc(tpl.cols.col4)}" /></td>
+        <td style="width:110px;"><input class="input" data-f="unitPrice" value="${esc(it.unitPrice ?? '')}" placeholder="${esc(tpl.cols.col5)}" /></td>
         <td style="width:115px;"><input type="number" class="input num" data-f="amount" value="${esc(toNum(it.amount))}" /></td>
-        <td><input class="input" data-f="note" value="${esc(it.note || '')}" placeholder="비고" /></td>
+        <td><input class="input" data-f="note" value="${esc(it.note || '')}" placeholder="${esc(tpl.cols.col7)}" /></td>
         <td style="width:34px;text-align:center;"><button type="button" class="btn btn-sm btn-danger" data-del-row="${idx}">✕</button></td>
       </tr>
     `).join('');
@@ -3834,12 +4216,12 @@
 
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
-              <strong style="font-size:13px;">홍보비용 항목 (지점 | 매체명 | 규격 | 기간 | 단가 | 합계 | 비고)</strong>
+              <strong style="font-size:13px;">${esc(tpl.sectionTitle)} 항목 (${esc(tpl.cols.col1)} | ${esc(tpl.cols.col2)} | ${esc(tpl.cols.col3)} | ${esc(tpl.cols.col4)} | ${esc(tpl.cols.col5)} | ${esc(tpl.cols.col6)} | ${esc(tpl.cols.col7)})</strong>
               <button type="button" class="btn btn-sm" id="btnAddQtRow">+ 행 추가</button>
             </div>
             <div class="table-wrap">
               <table class="quote-items-table" style="min-width:700px;">
-                <thead><tr><th>지점</th><th>매체명</th><th>규격</th><th>기간(월)</th><th>단가</th><th class="num">합계</th><th>비고</th><th></th></tr></thead>
+                <thead><tr><th>${esc(tpl.cols.col1)}</th><th>${esc(tpl.cols.col2)}</th><th>${esc(tpl.cols.col3)}</th><th>${esc(tpl.cols.col4)}</th><th>${esc(tpl.cols.col5)}</th><th class="num">${esc(tpl.cols.col6)}</th><th>${esc(tpl.cols.col7)}</th><th></th></tr></thead>
                 <tbody id="qtItemsBody">${renderItemsHtml()}</tbody>
               </table>
             </div>
@@ -3991,16 +4373,18 @@
 
   function buildQuoteDocHtml(q) {
     const s = state.db.settings || {};
+    const tpl = getMyQuoteTemplate();
     const items = (q.items || []).slice();
     while (items.length < 6) items.push({});
     const total = toNum(q.totalAmount);
     const agencyName = s.agencyName || '루미노미디어';
     const stampLabel = agencyName.slice(0, 4);
+    const themeColor = tpl.themeColor || '#1d317a';
 
     return `
-      <div class="quote-doc">
-        <div class="offer-title-wrap" style="display:flex;align-items:center;justify-content:center;">
-          <div class="offer-title">견 적 서 / OFFER</div>
+      <div class="quote-doc" style="--qt-theme:${esc(themeColor)};">
+        <div class="offer-title-wrap" style="display:flex;align-items:center;justify-content:center;border-bottom-color:${esc(themeColor)};">
+          <div class="offer-title" style="color:${esc(themeColor)};">${esc(tpl.docTitle)}${tpl.docSubtitle ? ` / ${esc(tpl.docSubtitle)}` : ''}</div>
           <img src="./luminos-logo.png" alt="LUMINOS Media" style="position:absolute;right:0;top:50%;transform:translateY(-50%);height:34px;object-fit:contain;" />
         </div>
 
@@ -4081,20 +4465,20 @@
         </table>
         <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || 'VAT 포함')}</div>
 
-        <div class="offer-section-bar">
-          <span>홍보비용</span>
+        <div class="offer-section-bar" style="background:${esc(themeColor)};color:#fff;">
+          <span>${esc(tpl.sectionTitle)}</span>
           <span style="font-size:11px;font-weight:700;">(VAT 포함)</span>
         </div>
         <table class="offer-table">
           <thead>
             <tr>
-              <th style="width:11%;">지점</th>
-              <th style="width:15%;">매체명</th>
-              <th style="width:9%;">규격</th>
-              <th style="width:9%;">기간(월)</th>
-              <th style="width:16%;">단가</th>
-              <th style="width:17%;">합계</th>
-              <th style="width:23%;">비고</th>
+              <th style="width:11%;">${esc(tpl.cols.col1)}</th>
+              <th style="width:15%;">${esc(tpl.cols.col2)}</th>
+              <th style="width:9%;">${esc(tpl.cols.col3)}</th>
+              <th style="width:9%;">${esc(tpl.cols.col4)}</th>
+              <th style="width:16%;">${esc(tpl.cols.col5)}</th>
+              <th style="width:17%;">${esc(tpl.cols.col6)}</th>
+              <th style="width:23%;">${esc(tpl.cols.col7)}</th>
             </tr>
           </thead>
           <tbody>
@@ -4127,7 +4511,7 @@
           <div class="offer-notes-title">비고사항</div>
           <div>${esc(q.notes || '')}</div>
         </div>
-        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(agencyName)} ${esc(s.email || 'ktemplar@kakao.com')}</div>
+        <div style="text-align:right;font-size:10.5px;color:#666;margin-top:8px;">발신: ${esc(agencyName)} ${esc(s.email || 'ktemplar@kakao.com')}${tpl.footerNote ? `<div style="margin-top:3px;color:#444;">${esc(tpl.footerNote)}</div>` : ''}</div>
         ${renderApartmentListHtml(q.apartmentListText)}
       </div>
     `;
@@ -5165,6 +5549,12 @@
         render();
       };
     });
+    root.querySelectorAll('[data-admin-filter]').forEach((el) => {
+      el.onclick = () => {
+        state.adminFilter = el.dataset.adminFilter;
+        render();
+      };
+    });
     root.querySelectorAll('[data-quote-subtab]').forEach((el) => {
       el.onclick = () => {
         state.quoteSubTab = el.dataset.quoteSubtab;
@@ -5203,6 +5593,51 @@
         if (act === 'quote-from-lead') openQuoteModal(null, (state.db.leads || []).find((x) => x.id === id));
         if (act === 'clear-card-draft') { state.cardDraft = null; render(); }
         if (act === 'edit-card') openCardEditModal((state.db.business_cards || []).find((x) => x.id === id));
+        if (act === 'open-quote-template') openQuoteTemplateModal();
+        if (act === 'admin-refresh') {
+          try {
+            state.adminUsers = await window.AdFlowCloud.listAllProfiles();
+            syncPermissionNav();
+            render();
+            toast('회원 목록을 새로고침했습니다.', 'success');
+          } catch (err) {
+            toast('목록 조회 실패: ' + err.message, 'error');
+          }
+        }
+        if (act === 'admin-set-status') {
+          const targetUid = btn.dataset.uid;
+          const nextStatus = btn.dataset.status;
+          try {
+            await window.AdFlowCloud.updateUserProfile(targetUid, { status: nextStatus });
+            state.adminUsers = await window.AdFlowCloud.listAllProfiles();
+            syncPermissionNav();
+            render();
+            const label = nextStatus === 'approved' ? '승인 완료' : (nextStatus === 'rejected' ? '거절 처리' : '정지 처리');
+            toast(`계정을 [${label}]했습니다.`, 'success');
+          } catch (err) {
+            toast('상태 변경 실패: ' + err.message, 'error');
+          }
+        }
+        if (act === 'admin-save-user') {
+          const targetUid = btn.dataset.uid;
+          const card = btn.closest('[data-admin-card]');
+          if (!card) return;
+          const role = card.querySelector('[data-af="role"]')?.value || 'user';
+          const notes = (card.querySelector('[data-af="notes"]')?.value || '').trim();
+          const permissions = {};
+          card.querySelectorAll('[data-perm]').forEach((chk) => {
+            permissions[chk.dataset.perm] = chk.checked;
+          });
+          try {
+            await window.AdFlowCloud.updateUserProfile(targetUid, { role, notes, permissions });
+            state.adminUsers = await window.AdFlowCloud.listAllProfiles();
+            syncPermissionNav();
+            render();
+            toast('권한 및 역할 설정을 저장했습니다!', 'success');
+          } catch (err) {
+            toast('권한 저장 실패: ' + err.message, 'error');
+          }
+        }
         if (act === 'delete-card') {
           if (confirm('이 명함 정보를 삭제하시겠습니까?')) { await deleteEntity('business_cards', id); toast('삭제되었습니다.'); }
         }
@@ -6156,7 +6591,8 @@
           email: fd.get('email').trim(),
           bankAccount: fd.get('bankAccount').trim(),
           defaultAlertDays: Math.max(1, toNum(fd.get('defaultAlertDays')) || 7),
-          defaultFeeRate: 0
+          defaultFeeRate: 0,
+          quoteTemplate: state.db.settings?.quoteTemplate || {}
         };
         if (state.cloudMode && state.cloudUser && window.AdFlowCloud) {
           await window.AdFlowCloud.saveSettings(payload, state.db.dismissedAlerts || []);
