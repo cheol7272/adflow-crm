@@ -97,14 +97,11 @@
     return `<a href="https://map.naver.com/p/search/${encodeURIComponent(q)}" target="_blank" rel="noopener" class="mini-action-btn mini-map-btn" title="${esc(q)} 네이버 지도 검색" aria-label="네이버 지도 검색">N</a>`;
   };
 
-  const renderPhoneHtml = (phoneStr, mapQuery = '') => {
+  const renderPhoneHtml = (phoneStr) => {
     const s = String(phoneStr || '').trim();
-    const q = String(mapQuery || s).trim();
-    const mapBtn = renderNaverMapBtn(q);
-    if (!s) return mapBtn ? `- ${mapBtn}` : '-';
+    if (!s) return '-';
     const parts = s.split(/\s*[\/,]\s*/).filter(Boolean);
-    const phonesHtml = parts.map((p) => `<span class="inline-contact">${esc(p)}${renderCallBtn(p)}</span>`).join(' / ');
-    return mapBtn ? `${phonesHtml} ${mapBtn}` : phonesHtml;
+    return parts.map((p) => `<span class="inline-contact">${esc(p)}${renderCallBtn(p)}${renderNaverMapBtn(p)}</span>`).join(' / ');
   };
 
   const renderMailBtn = (emailStr) => {
@@ -1362,7 +1359,7 @@
                 </div>
 
                 <div class="entity-meta">
-                  <div>${renderPhoneHtml(l.phone, l.company)} · ${renderEmailHtml(l.email)}</div>
+                  <div>${renderPhoneHtml(l.phone)} · ${renderEmailHtml(l.email)}</div>
                   <div>👤 담당: ${esc(l.owner || '-')} · 다음 일정: <strong>${esc(l.nextActionDate || '-')}</strong></div>
                   ${lastMtg ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">
                     <strong>최근 미팅(${esc(lastMtg.outcome || '완료')})</strong>: ${esc(lastMtg.summary).slice(0, 62)}${(lastMtg.summary || '').length > 62 ? '…' : ''}
@@ -1671,7 +1668,7 @@
                     </div>
                     <div style="font-size:12.5px;color:var(--text-secondary);">
                       ${m.contactName ? `👤 ${esc(m.contactName)}` : ''}
-                      ${m.phone ? ` · ${renderPhoneHtml(m.phone, [m.branch, m.company].filter(Boolean).join(' '))}` : ''}
+                      ${m.phone ? ` · ${renderPhoneHtml(m.phone)}` : ''}
                       ${m.type ? ` · ${esc(m.type)}` : ''}
                       ${m.gcalEventId ? ` <span class="badge badge-emerald" style="margin-left:4px;">캘린더 자동연동</span>` : ''}
                     </div>
@@ -2020,7 +2017,7 @@
                 <div class="entity-meta">
                   <div>🕒 <strong>${esc(m.date || '-')}</strong> · ${esc(m.type || '방문')} ${m.gcalEventId ? `<span class="badge badge-emerald">캘린더 자동연동</span>` : ''}</div>
                   ${m.contactName ? `<div>👤 담당자: ${esc(m.contactName)}</div>` : ''}
-                  ${m.phone ? `<div>연락처: ${renderPhoneHtml(m.phone, [m.branch, m.company].filter(Boolean).join(' '))}</div>` : ''}
+                  ${m.phone ? `<div>연락처: ${renderPhoneHtml(m.phone)}</div>` : ''}
                   ${(m.notes || m.summary) ? `<div style="margin-top:4px;padding:7px 9px;background:var(--surface-alt);border-radius:8px;color:var(--text-secondary);">${esc(m.notes || m.summary)}</div>` : ''}
                 </div>
                 <div class="entity-actions">
@@ -2258,8 +2255,8 @@
                   <span class="badge badge-neutral">텍스트</span>
                 </div>
                 <div class="entity-meta">
-                  ${c.mobile ? `<div>📱 ${renderPhoneHtml(c.mobile, c.address || c.company)}</div>` : ''}
-                  ${c.phone ? `<div>☎️ ${renderPhoneHtml(c.phone, c.address || c.company)}</div>` : ''}
+                  ${c.mobile ? `<div>📱 ${renderPhoneHtml(c.mobile)}</div>` : ''}
+                  ${c.phone ? `<div>☎️ ${renderPhoneHtml(c.phone)}</div>` : ''}
                   ${c.fax ? `<div>📠 ${esc(c.fax)}</div>` : ''}
                   ${c.email ? `<div>${renderEmailHtml(c.email)}</div>` : ''}
                   ${c.address ? `<div>📍 ${esc(c.address)}</div>` : ''}
@@ -2691,8 +2688,8 @@
                 </div>
                 <div class="entity-meta">
                   <div>계약일자: ${esc(c.signedDate || '-')} · 사업자: ${esc(c.businessNumber || '-')}</div>
-                  ${c.companyPhone ? `<div>대표번호: ${renderPhoneHtml(c.companyPhone, c.address || c.clientCompany)}</div>` : ''}
-                  ${c.contactPhone ? `<div>담당자 연락처: ${renderPhoneHtml(c.contactPhone, c.address || c.clientCompany)}</div>` : ''}
+                  ${c.companyPhone ? `<div>대표번호: ${renderPhoneHtml(c.companyPhone)}</div>` : ''}
+                  ${c.contactPhone ? `<div>담당자 연락처: ${renderPhoneHtml(c.contactPhone)}</div>` : ''}
                   ${c.contactEmail ? `<div>이메일: ${renderEmailHtml(c.contactEmail)}</div>` : ''}
                   ${c.address ? `<div>주소: ${esc(c.address)}</div>` : ''}
                   <div>집행기간: ${esc(c.startDate)} ~ ${esc(c.endDate)}${c.contractPeriod ? ` (${esc(c.contractPeriod)})` : ''}</div>
