@@ -3258,7 +3258,7 @@
               ${isMorningAlarmEnabled() ? '오전 8시 알림 끄기' : '오전 8시 알림 켜기'}
             </button>
             <button class="btn btn-sm btn-soft" data-action="test-morning-alarm">🔔 8시 알림 테스트</button>
-            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.2/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.2 받기</a>
+            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.3 받기</a>
           </div>
         </div>
 
@@ -3407,8 +3407,10 @@
             <div style="background:var(--amber-soft);border:1px solid #f4d392;border-radius:10px;padding:10px 12px;font-size:12px;color:#7a4600;line-height:1.55;">
               <strong>⚠️ 안드로이드 앱(APK) 안내:</strong> Google 보안 정책(<code>disallowed_useragent</code>)상 앱 내 WebView에서는 구글 OAuth 팝업이 차단됩니다.<br/>
               <strong>Calendar · Drive · Gmail 연동</strong>은 아래 버튼으로 <strong>크롬(Chrome) 브라우저</strong>에서 열어 연결해 주세요. (오전 8시 미팅 알림은 APK에서 정상 작동합니다.)
-              <div style="margin-top:8px;">
-                <a class="btn btn-sm btn-primary" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 크롬 브라우저로 열기 ↗</a>
+              <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-primary" data-action="open-in-chrome">🌐 크롬 브라우저로 열기</button>
+                <button type="button" class="btn btn-sm" data-action="copy-app-url">📋 주소 복사</button>
+                <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">APK v1.0.3 받기</a>
               </div>
             </div>
           ` : ''}
@@ -3541,7 +3543,7 @@
               앱을 닫아둔 상태에서도 미팅이 있는 날만 오전 8시 정각에 알림을 받으려면 APK v1.0.2를 설치하고 알림 권한을 허용해 주세요.
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.2/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.2 다운로드 ↗</a>
+              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.3 다운로드 ↗</a>
               <a class="btn btn-sm" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 외부 웹 앱 주소 ↗</a>
             </div>
           </div>
@@ -4317,14 +4319,7 @@
       </tr>
     `).join('');
 
-    const itemsSubtotal = () => q.items.reduce((sum, it) => sum + toNum(it.amount), 0);
-    const initialSub = itemsSubtotal();
-    let curDiscountPct = Number(q.discountPercent || 0);
-    if (!curDiscountPct && toNum(q.discount) > 0 && initialSub > 0) {
-      curDiscountPct = Math.round((toNum(q.discount) / initialSub) * 1000) / 10;
-    }
-    const calcDiscountAmt = () => Math.round(itemsSubtotal() * (Math.min(100, Math.max(0, Number(curDiscountPct) || 0)) / 100));
-    const calcTotal = () => Math.max(0, itemsSubtotal() - calcDiscountAmt());
+    const calcTotal = () => q.items.reduce((sum, it) => sum + toNum(it.amount), 0);
 
     openModal({
       title: existing ? `견적서 수정 (${q.quoteNumber})` : '새 견적서 작성 (루미노미디어 OFFER 양식)',
@@ -4410,44 +4405,6 @@
             </div>
           </div>
 
-          <!-- 집행 개월 수 선택 -->
-          <div class="qt-period-box">
-            <div class="qt-subpanel-head">
-              <span>📅 집행 개월 수 선택 (항목 일괄 적용)</span>
-              <span style="font-size:11.5px;color:var(--text-muted);" id="qtFormPeriodHint">개월 선택 시 단가×개월 자동 계산</span>
-            </div>
-            <div class="qt-chip-row" id="qtFormMonthsChips">
-              <button type="button" class="qt-chip-btn" data-months="1">1개월</button>
-              <button type="button" class="qt-chip-btn" data-months="2">2개월</button>
-              <button type="button" class="qt-chip-btn" data-months="3">3개월</button>
-              <button type="button" class="qt-chip-btn" data-months="6">6개월</button>
-              <button type="button" class="qt-chip-btn" data-months="12">12개월</button>
-              <div class="qt-inline-input-wrap">
-                <input type="number" class="input" id="qtFormMonthsCustom" min="1" max="36" step="1" placeholder="직접" style="width:68px;padding:4px 7px;text-align:right;" />
-                <span>개월</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 개월 수 선택 하단: 추가 할인 (%) 탭 -->
-          <div class="qt-discount-box">
-            <div class="qt-subpanel-head">
-              <span>💸 추가 할인 (%)</span>
-              <span class="qt-discount-badge ${curDiscountPct > 0 ? 'has-discount' : ''}" id="qtFormDiscBadge">${curDiscountPct > 0 ? `${curDiscountPct}% 적용 중` : '할인 미적용 (0%)'}</span>
-            </div>
-            <div class="qt-chip-row" id="qtFormDiscChips">
-              <button type="button" class="qt-chip-btn ${curDiscountPct === 0 ? 'active' : ''}" data-pct="0">0%</button>
-              <button type="button" class="qt-chip-btn ${curDiscountPct === 5 ? 'active' : ''}" data-pct="5">5%</button>
-              <button type="button" class="qt-chip-btn ${curDiscountPct === 10 ? 'active' : ''}" data-pct="10">10%</button>
-              <button type="button" class="qt-chip-btn ${curDiscountPct === 15 ? 'active' : ''}" data-pct="15">15%</button>
-              <button type="button" class="qt-chip-btn ${curDiscountPct === 20 ? 'active' : ''}" data-pct="20">20%</button>
-              <div class="qt-inline-input-wrap">
-                <input type="number" class="input" id="qtFormDiscPct" value="${esc(curDiscountPct)}" min="0" max="100" step="0.5" style="width:74px;padding:4px 7px;text-align:right;" />
-                <span>%</span>
-              </div>
-            </div>
-          </div>
-
           <div class="quote-summary-box" id="qtSumBox"></div>
 
           <div class="form-group">
@@ -4467,92 +4424,14 @@
         const sumBox = box.querySelector('#qtSumBox');
 
         const refreshSum = () => {
-          const sub = itemsSubtotal();
-          const discAmt = calcDiscountAmt();
           const total = calcTotal();
-          const badge = box.querySelector('#qtFormDiscBadge');
-          if (badge) {
-            if (curDiscountPct > 0) {
-              badge.textContent = `${curDiscountPct}% 할인 (-${discAmt.toLocaleString('ko-KR')}원) → 최종 ${total.toLocaleString('ko-KR')}원`;
-              badge.classList.add('has-discount');
-            } else {
-              badge.textContent = `할인 미적용 (0%) · 최종 ${total.toLocaleString('ko-KR')}원`;
-              badge.classList.remove('has-discount');
-            }
-          }
           sumBox.innerHTML = `
-            ${discAmt > 0 ? `
-            <div class="sum-row">
-              <span>할인 전 소계</span>
-              <span>₩${sub.toLocaleString('ko-KR')}</span>
-            </div>
-            <div class="sum-row" style="color:#b91c1c;font-weight:700;">
-              <span>추가 할인 (${curDiscountPct}%)</span>
-              <span>-₩${discAmt.toLocaleString('ko-KR')}</span>
-            </div>` : ''}
             <div class="sum-row total">
               <span>견적금액 / OFFER PRICE (VAT포함)</span>
-              <span style="color:var(--primary)">${numberToKoreanWon(total)} 원 정 (₩${total.toLocaleString('ko-KR')})*</span>
+              <span style="color:var(--primary)">${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')})*</span>
             </div>
           `;
         };
-
-        const applyMonthsToItems = (m) => {
-          if (!m || m <= 0) return;
-          const form = box.querySelector('#quoteForm');
-          if (form && form.adPeriod) {
-            const cur = form.adPeriod.value.trim();
-            if (!cur || /^\d+\s*개월$/.test(cur)) form.adPeriod.value = `${m}개월`;
-          }
-          q.items.forEach((it) => {
-            it.period = `${m}개월`;
-            const up = toNum(it.unitPrice);
-            if (up > 0) {
-              it.amount = Math.round(up * m);
-            }
-          });
-          body.innerHTML = renderItemsHtml();
-          bindRows();
-          refreshSum();
-          const hint = box.querySelector('#qtFormPeriodHint');
-          if (hint) hint.textContent = `${m}개월 일괄 적용 완료`;
-        };
-
-        const mChips = box.querySelectorAll('#qtFormMonthsChips .qt-chip-btn');
-        const mCustom = box.querySelector('#qtFormMonthsCustom');
-        mChips.forEach((btn) => {
-          btn.onclick = () => {
-            const m = Number(btn.dataset.months) || 1;
-            mChips.forEach((b) => b.classList.toggle('active', b === btn));
-            if (mCustom) mCustom.value = String(m);
-            applyMonthsToItems(m);
-          };
-        });
-        if (mCustom) {
-          mCustom.oninput = () => {
-            const m = Math.max(1, Math.min(36, parseInt(mCustom.value, 10) || 0));
-            mChips.forEach((b) => b.classList.toggle('active', Number(b.dataset.months) === m));
-            if (m > 0) applyMonthsToItems(m);
-          };
-        }
-
-        const dChips = box.querySelectorAll('#qtFormDiscChips .qt-chip-btn');
-        const dInp = box.querySelector('#qtFormDiscPct');
-        dChips.forEach((btn) => {
-          btn.onclick = () => {
-            curDiscountPct = Number(btn.dataset.pct) || 0;
-            if (dInp) dInp.value = String(curDiscountPct);
-            dChips.forEach((b) => b.classList.toggle('active', b === btn));
-            refreshSum();
-          };
-        });
-        if (dInp) {
-          dInp.oninput = () => {
-            curDiscountPct = Math.min(100, Math.max(0, Number(dInp.value) || 0));
-            dChips.forEach((b) => b.classList.toggle('active', Number(b.dataset.pct) === curDiscountPct));
-            refreshSum();
-          };
-        }
 
         const bindRows = () => {
           body.querySelectorAll('tr').forEach((tr) => {
@@ -4615,9 +4494,8 @@
           if (!form.reportValidity()) return;
           const fd = new FormData(form);
           const total = calcTotal();
-          const discAmt = calcDiscountAmt();
-          const supply = Math.round(total / 1.1);
-          const vat = total - supply;
+          const supply = toNum(q.items[0]?.amount) || Math.round(total / 1.1);
+          const vat = Math.round(supply * 0.1);
           const saved = {
             ...q,
             quoteNumber: fd.get('quoteNumber').trim(),
@@ -4633,8 +4511,6 @@
             adPeriod: fd.get('adPeriod').trim(),
             paymentTerms: fd.get('paymentTerms').trim(),
             vatIncluded: true,
-            discount: discAmt,
-            discountPercent: curDiscountPct,
             notes: fd.get('notes').trim(),
             apartmentListText: (fd.get('apartmentListText') || '').trim(),
             supplyAmount: supply,
@@ -4656,7 +4532,7 @@
 
   function renderApartmentListHtml(text) {
     if (!text || !text.trim()) return '';
-    const rows = text.trim().split(/\r?\n/).map((line) => (line.includes('\t') ? line.split('\t') : line.split(',')));
+    const rows = text.trim().split(/\r?\n/).map((line) => line.split(/\t|,/));
     if (rows.length === 0) return '';
     const header = rows[0];
     const body = rows.slice(1);
@@ -4761,11 +4637,11 @@
         <table class="offer-price-bar">
           <tr>
             <th>견적금액 / OFFER PRICE</th>
-            <td>${numberToKoreanWon(total)} 원 정 (₩${total.toLocaleString('ko-KR')})*</td>
+            <td>${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')})*</td>
             <td class="offer-price-vat">VAT포함</td>
           </tr>
         </table>
-        <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || 'VAT 포함')}${toNum(q.discount) > 0 ? ` · 추가 할인 ${q.discountPercent ? `${q.discountPercent}% ` : ''}(-₩${toNum(q.discount).toLocaleString('ko-KR')})` : ''}</div>
+        <div style="text-align:right;font-size:11px;color:#555;margin:-8px 0 8px;">${esc(q.paymentTerms || 'VAT 포함')}</div>
 
         <div class="offer-section-bar" style="background:${esc(themeColor)};color:#fff;">
           <span>${esc(tpl.sectionTitle)}</span>
@@ -4801,12 +4677,6 @@
                 </tr>
               `;
             }).join('')}
-            ${toNum(q.discount) > 0 ? `
-            <tr style="background:#fff5f5;color:#b91c1c;font-weight:700;">
-              <td colspan="5" style="text-align:center;">추가 할인${q.discountPercent ? ` (${q.discountPercent}%)` : ''}</td>
-              <td class="num">-${toNum(q.discount).toLocaleString('ko-KR')} *</td>
-              <td style="text-align:center;">전체 금액 자동 차감</td>
-            </tr>` : ''}
             <tr style="background:#f2f4f8;font-weight:900;">
               <td colspan="5" style="text-align:center;letter-spacing:0.3em;">합 계</td>
               <td class="num">${total.toLocaleString('ko-KR')} *</td>
@@ -4844,8 +4714,7 @@
       `• 수신: ${q.company} ${q.contactName || ''} 귀중`,
       `• 견적일자: ${formatKoreanDate(q.issueDate) || q.issueDate}`,
       `• 견적제목: ${q.title}`,
-      toNum(q.discount) > 0 ? `• 추가 할인: ${q.discountPercent ? `${q.discountPercent}% ` : ''}(-₩${toNum(q.discount).toLocaleString('ko-KR')} 자동 차감)` : '',
-      `• 견적금액: ${numberToKoreanWon(total)} 원 정 (₩${total.toLocaleString('ko-KR')}) [VAT포함]`,
+      `• 견적금액: ${numberToKoreanWon(total)} 원 정 (\\${total.toLocaleString('ko-KR')}) [VAT포함]`,
       q.adPeriod ? `• 송출기간: ${q.adPeriod}` : '',
       '',
       '■ 세부 내역',
@@ -4865,94 +4734,9 @@
   }
 
   function openQuotePreviewModal(quoteId) {
-    const origQ = (state.db.quotes || []).find((x) => x.id === quoteId);
-    if (!origQ) return;
-    const baseItems = JSON.parse(JSON.stringify(origQ.items || []));
-    const baseSub = baseItems.reduce((sum, it) => sum + toNum(it.amount !== undefined ? it.amount : (toNum(it.qty || 1) * toNum(it.unitPrice || 0))), 0);
-    let selMonths = 0; // 0 = 기존 견적 유지
-    let discPct = Number(origQ.discountPercent || 0);
-    if (!discPct && toNum(origQ.discount) > 0 && baseSub > 0) {
-      discPct = Math.round((toNum(origQ.discount) / baseSub) * 1000) / 10;
-    }
-
-    const computeActiveQuote = () => {
-      const items = baseItems.map((it) => {
-        const copy = { ...it };
-        if (selMonths > 0) {
-          copy.period = `${selMonths}개월`;
-          const up = toNum(copy.unitPrice);
-          const origAmt = toNum(copy.amount);
-          const origM = (() => {
-            const m = String(it.period || '').match(/(\d+)/);
-            return m ? Math.max(1, Number(m[1])) : 1;
-          })();
-          if (up > 0) {
-            copy.amount = Math.round(up * selMonths);
-          } else if (origAmt > 0) {
-            copy.amount = Math.round((origAmt / origM) * selMonths);
-          }
-        }
-        return copy;
-      });
-      const sub = items.reduce((sum, it) => sum + toNum(it.amount !== undefined ? it.amount : (toNum(it.qty || 1) * toNum(it.unitPrice || 0))), 0);
-      const pct = Math.min(100, Math.max(0, Number(discPct) || 0));
-      const discAmt = Math.round(sub * (pct / 100));
-      const finalTotal = Math.max(0, sub - discAmt);
-      const supply = Math.round(finalTotal / 1.1);
-      const vat = finalTotal - supply;
-      return {
-        ...origQ,
-        items,
-        adPeriod: selMonths > 0 ? `${selMonths}개월` : (origQ.adPeriod || ''),
-        discount: discAmt,
-        discountPercent: pct,
-        supplyAmount: supply,
-        vatAmount: vat,
-        totalAmount: finalTotal
-      };
-    };
-
-    let q = computeActiveQuote();
+    const q = (state.db.quotes || []).find((x) => x.id === quoteId);
+    if (!q) return;
     const proposals = state.db.proposals || [];
-    const adjustBoxHtml = `
-      <div style="margin-bottom:12px;">
-        <div class="qt-period-box" style="margin-top:0;">
-          <div class="qt-subpanel-head">
-            <span>📅 발송 전 개월 수 선택</span>
-            <span style="font-size:11.5px;color:var(--text-muted);" id="pvPeriodHint">${selMonths > 0 ? `${selMonths}개월 적용 중` : '기존 견적 기간 유지'}</span>
-          </div>
-          <div class="qt-chip-row" id="pvMonthsChips">
-            <button type="button" class="qt-chip-btn active" data-months="0">기존 유지</button>
-            <button type="button" class="qt-chip-btn" data-months="1">1개월</button>
-            <button type="button" class="qt-chip-btn" data-months="2">2개월</button>
-            <button type="button" class="qt-chip-btn" data-months="3">3개월</button>
-            <button type="button" class="qt-chip-btn" data-months="6">6개월</button>
-            <button type="button" class="qt-chip-btn" data-months="12">12개월</button>
-            <div class="qt-inline-input-wrap">
-              <input type="number" class="input" id="pvMonthsCustom" min="1" max="36" step="1" placeholder="직접" style="width:68px;padding:4px 7px;text-align:right;" />
-              <span>개월</span>
-            </div>
-          </div>
-        </div>
-        <div class="qt-discount-box">
-          <div class="qt-subpanel-head">
-            <span>💸 추가 할인 (%)</span>
-            <span class="qt-discount-badge ${discPct > 0 ? 'has-discount' : ''}" id="pvDiscBadge"></span>
-          </div>
-          <div class="qt-chip-row" id="pvDiscChips">
-            <button type="button" class="qt-chip-btn ${discPct === 0 ? 'active' : ''}" data-pct="0">0%</button>
-            <button type="button" class="qt-chip-btn ${discPct === 5 ? 'active' : ''}" data-pct="5">5%</button>
-            <button type="button" class="qt-chip-btn ${discPct === 10 ? 'active' : ''}" data-pct="10">10%</button>
-            <button type="button" class="qt-chip-btn ${discPct === 15 ? 'active' : ''}" data-pct="15">15%</button>
-            <button type="button" class="qt-chip-btn ${discPct === 20 ? 'active' : ''}" data-pct="20">20%</button>
-            <div class="qt-inline-input-wrap">
-              <input type="number" class="input" id="pvDiscPct" value="${esc(discPct)}" min="0" max="100" step="0.5" style="width:74px;padding:4px 7px;text-align:right;" />
-              <span>%</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
     const proposalBoxHtml = `
       <div style="margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -4986,7 +4770,7 @@
     openModal({
       title: `견적서 미리보기 · 발송 (${q.quoteNumber})`,
       size: 'lg',
-      bodyHtml: adjustBoxHtml + `<div id="qtPreviewDocWrap">${buildQuoteDocHtml(q)}</div>` + proposalBoxHtml,
+      bodyHtml: buildQuoteDocHtml(q) + proposalBoxHtml,
       footerHtml: `
         <button class="btn btn-sm" id="btnQtPrint">🖨️ 인쇄 / PDF 저장</button>
         <button class="btn btn-sm" id="btnQtCopyMail">📋 메일 본문 복사</button>
@@ -4996,68 +4780,6 @@
         <button class="btn btn-sm btn-emerald" id="btnQtApprove">계약 전환</button>
       `,
       onMount: (box) => {
-        const docWrap = box.querySelector('#qtPreviewDocWrap');
-        const pvDiscBadge = box.querySelector('#pvDiscBadge');
-        const pvPeriodHint = box.querySelector('#pvPeriodHint');
-        const refreshPreviewDoc = () => {
-          q = computeActiveQuote();
-          if (docWrap) docWrap.innerHTML = buildQuoteDocHtml(q);
-          if (pvPeriodHint) {
-            pvPeriodHint.textContent = selMonths > 0 ? `${selMonths}개월 적용 중` : '기존 견적 기간 유지';
-          }
-          if (pvDiscBadge) {
-            if (q.discountPercent > 0) {
-              pvDiscBadge.textContent = `${q.discountPercent}% 할인 (-₩${toNum(q.discount).toLocaleString('ko-KR')}) → 최종 ₩${toNum(q.totalAmount).toLocaleString('ko-KR')}`;
-              pvDiscBadge.classList.add('has-discount');
-            } else {
-              pvDiscBadge.textContent = `할인 미적용 (0%) · 최종 ₩${toNum(q.totalAmount).toLocaleString('ko-KR')}`;
-              pvDiscBadge.classList.remove('has-discount');
-            }
-          }
-        };
-        const persistAdjustedIfChanged = async () => {
-          if (selMonths > 0 || discPct !== Number(origQ.discountPercent || 0) || toNum(q.discount) !== toNum(origQ.discount) || toNum(q.totalAmount) !== toNum(origQ.totalAmount)) {
-            await saveEntity('quotes', q);
-          }
-        };
-
-        const pmChips = box.querySelectorAll('#pvMonthsChips .qt-chip-btn');
-        const pmCustom = box.querySelector('#pvMonthsCustom');
-        pmChips.forEach((btn) => {
-          btn.onclick = () => {
-            selMonths = Number(btn.dataset.months) || 0;
-            pmChips.forEach((b) => b.classList.toggle('active', b === btn));
-            if (pmCustom) pmCustom.value = selMonths > 0 ? String(selMonths) : '';
-            refreshPreviewDoc();
-          };
-        });
-        if (pmCustom) {
-          pmCustom.oninput = () => {
-            selMonths = Math.max(0, Math.min(36, parseInt(pmCustom.value, 10) || 0));
-            pmChips.forEach((b) => b.classList.toggle('active', Number(b.dataset.months) === selMonths));
-            refreshPreviewDoc();
-          };
-        }
-
-        const pdChips = box.querySelectorAll('#pvDiscChips .qt-chip-btn');
-        const pdInp = box.querySelector('#pvDiscPct');
-        pdChips.forEach((btn) => {
-          btn.onclick = () => {
-            discPct = Number(btn.dataset.pct) || 0;
-            if (pdInp) pdInp.value = String(discPct);
-            pdChips.forEach((b) => b.classList.toggle('active', b === btn));
-            refreshPreviewDoc();
-          };
-        });
-        if (pdInp) {
-          pdInp.oninput = () => {
-            discPct = Math.min(100, Math.max(0, Number(pdInp.value) || 0));
-            pdChips.forEach((b) => b.classList.toggle('active', Number(b.dataset.pct) === discPct));
-            refreshPreviewDoc();
-          };
-        }
-        refreshPreviewDoc();
-
         const chkAttach = box.querySelector('#chkAttachProposal');
         const propListEl = box.querySelector('#proposalSelectList');
         if (chkAttach && propListEl) {
@@ -5077,18 +4799,15 @@
           state.quoteSubTab = 'proposals';
           navigate('quotes');
         };
-        box.querySelector('#btnQtPrint').onclick = async () => {
-          await persistAdjustedIfChanged();
+        box.querySelector('#btnQtPrint').onclick = () => {
           document.getElementById('printRoot').innerHTML = buildQuoteDocHtml(q);
           window.print();
         };
-        box.querySelector('#btnQtCopyMail').onclick = async () => {
-          await persistAdjustedIfChanged();
+        box.querySelector('#btnQtCopyMail').onclick = () => {
           const sel = getSelectedProposals();
           copyText(buildQuoteShareText(q, sel), sel.length ? '제안서 링크가 포함된 메일 본문을 복사했습니다!' : '메일 본문을 복사했습니다!');
         };
         box.querySelector('#btnQtShare').onclick = async () => {
-          await persistAdjustedIfChanged();
           const sel = getSelectedProposals();
           const text = buildQuoteShareText(q, sel);
           if (navigator.share) {
@@ -5101,7 +4820,6 @@
           copyText(text, '견적서 발송 문구를 복사했습니다. 카톡/문자에 붙여넣으세요!');
         };
         box.querySelector('#btnQtMail').onclick = async () => {
-          await persistAdjustedIfChanged();
           const sel = getSelectedProposals();
           const agencyName = state.db.settings?.agencyName || '루미노미디어';
           const subject = encodeURIComponent(`[${agencyName}] ${q.company} ${q.title} 견적서 송부의 건 (${q.quoteNumber})`);
@@ -5111,7 +4829,6 @@
           window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
         };
         box.querySelector('#btnQtGmail').onclick = async () => {
-          await persistAdjustedIfChanged();
           const s = state.db.settings || {};
           const agencyName = s.agencyName || '루미노미디어';
           const senderEmail = (s.email || state.cloudUser?.email || 'ktemplar@kakao.com').trim();
@@ -5194,7 +4911,6 @@
           }
         };
         box.querySelector('#btnQtApprove').onclick = async () => {
-          await persistAdjustedIfChanged();
           closeModal();
           await convertQuoteToContractDraft(q);
         };
@@ -6281,6 +5997,17 @@
         if (act === 'run-ocr-again' && state.ocrDraft?.dataUrl) {
           await runContractUploadAndOcr(state.ocrDraft.dataUrl, state.ocrDraft.filename || 'contract.png');
         }
+        if (act === 'open-in-chrome') {
+          const target = 'https://cheol7272.github.io/adflow-crm/';
+          if (window.LuminoAndroid && typeof window.LuminoAndroid.openExternalBrowser === 'function') {
+            window.LuminoAndroid.openExternalBrowser(target);
+          } else {
+            copyText(target, '주소를 복사했습니다! APK v1.0.3 설치 후 바로 열리며, 지금은 크롬 앱 주소창에 붙여넣어 주세요.');
+          }
+        }
+        if (act === 'copy-app-url') {
+          copyText('https://cheol7272.github.io/adflow-crm/', '앱 주소를 복사했습니다! 크롬 브라우저에 붙여넣어 열어 주세요.');
+        }
         if (act === 'copy-mobile-url') {
           copyText(state.serverInfo?.mobileUrl || window.location.origin, '스마트폰 접속 주소를 복사했습니다.');
         }
@@ -6487,9 +6214,21 @@
               `,
               footerHtml: `
                 <button class="btn" id="mCloseWv">닫기</button>
-                <a class="btn btn-primary" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 크롬으로 열기</a>
+                <button type="button" class="btn" id="mCopyUrlWv">📋 주소 복사</button>
+                <button type="button" class="btn btn-primary" id="mOpenChromeWv">🌐 크롬으로 열기</button>
               `,
-              onMount: (box) => { box.querySelector('#mCloseWv').onclick = closeModal; }
+              onMount: (box) => {
+                box.querySelector('#mCloseWv').onclick = closeModal;
+                box.querySelector('#mCopyUrlWv').onclick = () => copyText('https://cheol7272.github.io/adflow-crm/', '앱 주소를 복사했습니다! 크롬 브라우저 주소창에 붙여넣어 주세요.');
+                box.querySelector('#mOpenChromeWv').onclick = () => {
+                  const target = 'https://cheol7272.github.io/adflow-crm/';
+                  if (window.LuminoAndroid && typeof window.LuminoAndroid.openExternalBrowser === 'function') {
+                    window.LuminoAndroid.openExternalBrowser(target);
+                  } else {
+                    copyText(target, '앱 주소를 복사했습니다! APK v1.0.3 업데이트 전에는 크롬 앱에 붙여넣어 열어 주세요.');
+                  }
+                };
+              }
             });
             return;
           }
