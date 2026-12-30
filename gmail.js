@@ -67,33 +67,66 @@
     return (b64.match(/.{1,76}/g) || ['']).join('\r\n');
   }
 
-  function buildRawMessage({ to, subject, bodyText, fromName, fromEmail, replyTo }) {
+  function buildRawMessage({ to, subject, bodyText, fromName, fromEmail, replyTo, attachments }) {
     const senderName = (fromName || DEFAULT_SENDER_NAME).trim();
     const senderEmail = (fromEmail || DEFAULT_SENDER_EMAIL).trim();
     const replyEmail = (replyTo || senderEmail).trim();
     const fromHeader = `${encodeMimeWord(senderName)} <${senderEmail}>`;
     const replyHeader = `${encodeMimeWord(senderName)} <${replyEmail}>`;
+    const atts = Array.isArray(attachments) ? attachments.filter((a) => a && a.base64) : [];
 
-    const headers = [
+    if (atts.length === 0) {
+      const headers = [
+        `From: ${fromHeader}`,
+        `Reply-To: ${replyHeader}`,
+        `To: ${String(to || '').trim()}`,
+        `Subject: ${encodeMimeWord(subject || '')}`,
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset="UTF-8"',
+        'Content-Transfer-Encoding: base64'
+      ];
+      const encodedBody = chunkBase64(utf8ToBase64(bodyText || ''));
+      return headers.join('\r\n') + '\r\n\r\n' + encodedBody;
+    }
+
+    const boundary = '----=_Luminos_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    const parts = [
       `From: ${fromHeader}`,
       `Reply-To: ${replyHeader}`,
       `To: ${String(to || '').trim()}`,
       `Subject: ${encodeMimeWord(subject || '')}`,
       'MIME-Version: 1.0',
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
       'Content-Type: text/plain; charset="UTF-8"',
-      'Content-Transfer-Encoding: base64'
+      'Content-Transfer-Encoding: base64',
+      '',
+      chunkBase64(utf8ToBase64(bodyText || ''))
     ];
-    const encodedBody = chunkBase64(utf8ToBase64(bodyText || ''));
-    return headers.join('\r\n') + '\r\n\r\n' + encodedBody;
+    for (const att of atts) {
+      const fname = encodeMimeWord(att.filename || 'proposal.pdf');
+      const mime = att.mimeType || 'application/octet-stream';
+      parts.push(
+        `--${boundary}`,
+        `Content-Type: ${mime}; name="${fname}"`,
+        'Content-Transfer-Encoding: base64',
+        `Content-Disposition: attachment; filename="${fname}"`,
+        '',
+        chunkBase64(att.base64)
+      );
+    }
+    parts.push(`--${boundary}--`, '');
+    return parts.join('\r\n');
   }
 
-  async function sendMail({ to, subject, bodyText, fromName, fromEmail, replyTo }) {
+  async function sendMail({ to, subject, bodyText, fromName, fromEmail, replyTo, attachments }) {
     const tok = getToken();
     if (!tok) throw new Error('GMAIL_NOT_CONNECTED');
     const recipient = String(to || '').trim();
     if (!recipient) throw new Error('수신자 이메일 주소가 없습니다.');
 
-    const raw = toBase64Url(buildRawMessage({ to: recipient, subject, bodyText, fromName, fromEmail, replyTo }));
+    const raw = toBase64Url(buildRawMessage({ to: recipient, subject, bodyText, fromName, fromEmail, replyTo, attachments }));
     const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       headers: {
