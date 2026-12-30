@@ -63,7 +63,16 @@
     return gisLoading;
   }
 
+  function isAndroidWebView() {
+    if (global.LuminoAndroid) return true;
+    const ua = String(navigator.userAgent || '');
+    return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/[\d.]+/i.test(ua) && !/Chrome\/[\d.]+\s+Mobile\s+Safari/i.test(ua));
+  }
+
   async function connect() {
+    if (isAndroidWebView()) {
+      throw new Error('ANDROID_WEBVIEW_BLOCKED');
+    }
     const clientId = getClientId();
     if (!clientId) {
       throw new Error('먼저 설정 탭에서 Google OAuth 클라이언트 ID를 입력·저장해 주세요.');
@@ -238,6 +247,7 @@
     getClientId,
     setClientId,
     isConnected,
+    isAndroidWebView,
     hasToken: () => Boolean(getToken()),
     connect,
     disconnect,
