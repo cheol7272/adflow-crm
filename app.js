@@ -3161,11 +3161,56 @@
   }
 
   // ---------- ⑦ Settings & Mobile Connect View ----------
+  function getBrowserGeminiKey() {
+    return (localStorage.getItem('luminos_gemini_key') || '').trim();
+  }
+
+  async function runGeminiContractOcrDirect(dataUrl, apiKey) {
+    const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) throw new Error('이미지 형식을 읽지 못했습니다.');
+    const mimeType = m[1] || 'image/jpeg';
+    const b64 = m[2];
+    const prompt = [
+      '당신은 한국 광고 대행사의 계약서 정보 추출 전문가입니다.',
+      '첨부된 계약서 이미지에서 내용을 정확히 읽어 반드시 순수 JSON 객체만 반환하세요 (코드블록 금지).',
+      '없는 정보는 빈 문자열("") 또는 0으로 채우세요. 날짜는 YYYY-MM-DD 형식, 금액은 쉼표 없는 정수(원)로 변환하세요.',
+      '{"signedDate":"","clientCompany":"","businessNumber":"","companyPhone":"","address":"","title":"","contactName":"","contactPhone":"","contactEmail":"","mediaChannels":[],"startDate":"","endDate":"","contractPeriod":"","monthlyAmount":0,"productionCost":0,"totalAmount":0,"paymentTerms":"","notes":"","paymentSchedule":[{"label":"","dueDate":"","amount":0}]}'
+    ].join('\n');
+
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': apiKey,
+        'Content-Type': 'application/json',
+        'Api-Revision': '2026-05-20'
+      },
+      body: JSON.stringify({
+        model: 'gemini-3.5-flash-lite',
+        input: [
+          { type: 'text', text: prompt },
+          { type: 'image', data: b64, mime_type: mimeType }
+        ]
+      })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.error?.message || `Gemini API 오류 (${res.status})`);
+    }
+    const json = await res.json();
+    const rawText = String(
+      json.output_text ||
+      (Array.isArray(json.outputs) ? json.outputs.map((o) => o?.text || '').join('') : '') ||
+      (json.candidates?.[0]?.content?.parts?.[0]?.text || '')
+    ).trim();
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    return JSON.parse(cleaned);
+  }
+
   function renderSettings() {
     const s = state.db.settings || {};
     const info = state.serverInfo || {};
     const mobileUrl = info.mobileUrl || window.location.origin;
-    const hasKey = Boolean(state.db.hasGeminiKey || info.hasGeminiKey);
+    const hasKey = Boolean(getBrowserGeminiKey() || state.db.hasGeminiKey || info.hasGeminiKey);
 
     return `
       <div class="grid-2">
@@ -3282,18 +3327,41 @@
           <div>
             <h3 class="card-title">🤖 계약서 AI OCR 연동 (Gemini Vision)</h3>
             <div class="card-sub">
-              상태: ${hasKey ? '<strong style="color:var(--emerald)">API 키 연결됨</strong>' : '<strong style="color:var(--amber)">미설정 (데모/브라우저 OCR 사용 가능)</strong>'}
+              상태: ${hasKey ? '<strong style="color:var(--emerald)">API 키 연결됨 (gemini-3.5-flash-lite)</strong>' : '<strong style="color:var(--amber)">미설정 (브라우저 OCR / 수동 입력 가능)</strong>'}
             </div>
           </div>
           <div class="form-group">
-            <label>Gemini API Key (서버 data/config.json에 안전하게 저장)</label>
+            <label>Gemini API Key ${isLocalOrigin() ? '(로컬 서버 또는 브라우저 저장)' : '(현재 기기 브라우저에 안전 저장)'}</label>
             <input type="password" class="input" id="geminiKeyInput" placeholder="${hasKey ? '•••••••• (새 키 입력 시 덮어씁니다)' : 'AIza... 형식의 API 키'}" />
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" data-action="save-gemini-key">API 키 저장</button>
             ${hasKey ? `<button class="btn btn-danger btn-sm" data-action="clear-gemini-key">키 삭제</button>` : ''}
+            <a class="btn btn-sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">무료 키 발급받기 ↗</a>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);line-height:1.6;">
+            1. <strong>무료 키 발급받기</strong> → Google AI Studio 로그인 → <strong>Create API key</strong><br/>
+            2. 복사한 <code>AIza...</code> 키를 위 칸에 붙여넣고 <strong>API 키 저장</strong> 클릭<br/>
+            3. 이제 <strong>계약서 · OCR</strong> 탭에서 사진을 올리면 업체명·사업자번호·기간·금액·수금일정을 자동 추출합니다.
           </div>
         </div>
+
+        ${isAdminUser() ? `
+        <div class="card stack" style="border-color:rgba(49,70,232,0.3);background:linear-gradient(180deg, rgba(49,70,232,0.04) 0%, #fff 100%);">
+          <div>
+            <h3 class="card-title">🛡️ 관리자 · 회원 관리</h3>
+            <div class="card-sub">
+              전체 회원 <strong>${(state.adminUsers || []).length}명</strong> · 승인 대기 <strong style="color:var(--amber)">${(state.adminUsers || []).filter((u) => u.status === 'pending').length}명</strong> · 승인 완료 <strong style="color:var(--emerald)">${(state.adminUsers || []).filter((u) => u.status === 'approved').length}명</strong>
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            신규 회원가입 계정의 <strong>승인/거절/정지</strong>, <strong>역할(관리자/일반)</strong>, <strong>메뉴별 접근 권한</strong>을 관리할 수 있습니다. (모든 DB는 계정별로 완전 분리됨)
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" data-goto="admin">🛡️ 회원 관리 · 승인 페이지 열기</button>
+          </div>
+        </div>
+        ` : ''}
 
         <div class="card stack">
           <div>
@@ -4822,7 +4890,16 @@
 
       setMsg('계약서 내용 자동 추출 중…');
       let ocrResp = { ok: false };
-      if (!state.cloudMode && isLocalOrigin()) {
+      const browserGeminiKey = getBrowserGeminiKey();
+      if (browserGeminiKey) {
+        try {
+          setMsg('Gemini AI가 계약서 내용을 정밀 분석 중…');
+          const extracted = await runGeminiContractOcrDirect(dataUrl, browserGeminiKey);
+          ocrResp = { ok: true, data: extracted };
+        } catch (err) {
+          toast('Gemini AI 추출 오류: ' + err.message + ' (브라우저 OCR로 대체 시도)', 'warn');
+        }
+      } else if (!state.cloudMode && isLocalOrigin()) {
         try {
           ocrResp = await api('/api/ocr', {
             method: 'POST',
@@ -5815,16 +5892,26 @@
         if (act === 'save-gemini-key') {
           const key = (document.getElementById('geminiKeyInput')?.value || '').trim();
           if (!key) { toast('API 키를 입력해 주세요.', 'warn'); return; }
-          const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ geminiApiKey: key }) });
-          state.db.hasGeminiKey = resp.hasGeminiKey;
-          state.serverInfo.hasGeminiKey = resp.hasGeminiKey;
-          toast('Gemini API 키가 안전하게 저장되었습니다.', 'success');
+          localStorage.setItem('luminos_gemini_key', key);
+          if (!state.cloudMode && isLocalOrigin()) {
+            try {
+              const resp = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ geminiApiKey: key }) });
+              state.db.hasGeminiKey = resp.hasGeminiKey;
+              if (state.serverInfo) state.serverInfo.hasGeminiKey = resp.hasGeminiKey;
+            } catch { /* browser key still saved */ }
+          }
+          toast('Gemini API 키가 저장되었습니다! 이제 계약서 AI OCR을 사용할 수 있습니다.', 'success');
           render();
         }
         if (act === 'clear-gemini-key') {
-          await api('/api/settings', { method: 'PUT', body: JSON.stringify({ clearGeminiApiKey: true }) });
-          state.db.hasGeminiKey = false;
-          state.serverInfo.hasGeminiKey = false;
+          localStorage.removeItem('luminos_gemini_key');
+          if (!state.cloudMode && isLocalOrigin()) {
+            try {
+              await api('/api/settings', { method: 'PUT', body: JSON.stringify({ clearGeminiApiKey: true }) });
+              state.db.hasGeminiKey = false;
+              if (state.serverInfo) state.serverInfo.hasGeminiKey = false;
+            } catch { /* ignore */ }
+          }
           toast('API 키를 삭제했습니다.');
           render();
         }
