@@ -4,12 +4,14 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -65,6 +67,48 @@ public class MainActivity extends AppCompatActivity {
         registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
             openChooser(granted);
         });
+
+    private final ActivityResultLauncher<String> notifPermLauncher =
+        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            if (granted) {
+                MeetingAlarmReceiver.scheduleNextMorningAlarm(MainActivity.this);
+            }
+        });
+
+    public class LuminoBridge {
+        @JavascriptInterface
+        public void syncMeetings(String json) {
+            SharedPreferences prefs = getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit().putString(MeetingAlarmReceiver.KEY_MEETINGS, json != null ? json : "[]").apply();
+            MeetingAlarmReceiver.scheduleNextMorningAlarm(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void setMeetingAlarmEnabled(boolean enabled) {
+            SharedPreferences prefs = getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE);
+            prefs.edit().putBoolean(MeetingAlarmReceiver.KEY_ENABLED, enabled).apply();
+            if (enabled) {
+                MeetingAlarmReceiver.scheduleNextMorningAlarm(MainActivity.this);
+            } else {
+                MeetingAlarmReceiver.cancelAlarm(MainActivity.this);
+            }
+        }
+
+        @JavascriptInterface
+        public boolean isMeetingAlarmEnabled() {
+            SharedPreferences prefs = getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE);
+            return prefs.getBoolean(MeetingAlarmReceiver.KEY_ENABLED, true);
+        }
+
+        @JavascriptInterface
+        public void testNotification() {
+            MeetingAlarmReceiver.showNotification(
+                MainActivity.this,
+                "루미노미디어 오전 8시 알림 테스트",
+                "방문(미팅) 일정이 있는 날 오전 8시에 이처럼 알림이 울립니다."
+            );
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -168,6 +212,14 @@ public class MainActivity extends AppCompatActivity {
                 else finish();
             }
         });
+
+        webView.addJavascriptInterface(new LuminoBridge(), "LuminoAndroid");
+        MeetingAlarmReceiver.ensureChannel(this);
+        MeetingAlarmReceiver.scheduleNextMorningAlarm(this);
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }
 
         webView.loadUrl(APP_URL);
         webView.requestFocus();
