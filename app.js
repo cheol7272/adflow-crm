@@ -3403,6 +3403,15 @@
                 : '<strong style="color:var(--amber)">재연결 필요</strong>'}
             </div>
           </div>
+          ${window.LuminosGCal?.isAndroidWebView?.() ? `
+            <div style="background:var(--amber-soft);border:1px solid #f4d392;border-radius:10px;padding:10px 12px;font-size:12px;color:#7a4600;line-height:1.55;">
+              <strong>⚠️ 안드로이드 앱(APK) 안내:</strong> Google 보안 정책(<code>disallowed_useragent</code>)상 앱 내 WebView에서는 구글 OAuth 팝업이 차단됩니다.<br/>
+              <strong>Calendar · Drive · Gmail 연동</strong>은 아래 버튼으로 <strong>크롬(Chrome) 브라우저</strong>에서 열어 연결해 주세요. (오전 8시 미팅 알림은 APK에서 정상 작동합니다.)
+              <div style="margin-top:8px;">
+                <a class="btn btn-sm btn-primary" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 크롬 브라우저로 열기 ↗</a>
+              </div>
+            </div>
+          ` : ''}
           <div class="form-group">
             <label>Google OAuth 클라이언트 ID (웹 애플리케이션 유형)</label>
             <input class="input" id="gcalClientIdInput" value="${esc(window.LuminosGCal?.getClientId() || '')}" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
@@ -6174,6 +6183,30 @@
           render();
         }
         if (act === 'gcal-connect-quick') {
+          if (window.LuminosGCal?.isAndroidWebView?.()) {
+            openModal({
+              title: '⚠️ 안드로이드 앱(APK) 구글 연동 안내',
+              size: 'sm',
+              bodyHtml: `
+                <div class="stack" style="font-size:13px;line-height:1.65;">
+                  <div>Google 보안 정책(<code>disallowed_useragent</code>)으로 인해 <strong>안드로이드 APK 내부(WebView)</strong>에서는 구글 OAuth 로그인 팝업이 차단됩니다.</div>
+                  <div style="padding:10px 12px;background:var(--surface-alt);border-radius:10px;border:1px solid var(--border);">
+                    <strong>해결 방법:</strong><br/>
+                    1. 아래 버튼으로 <strong>크롬(Chrome) 브라우저</strong>에서 앱 열기<br/>
+                    2. 크롬 <strong>⋮ 메뉴 → 홈 화면에 추가</strong> (앱처럼 전체화면 사용)<br/>
+                    3. 크롬에서 로그인 → <strong>설정 → 구글 연결</strong>하면 캘린더·드라이브·Gmail이 모두 정상 작동합니다!
+                  </div>
+                  <div style="font-size:12px;color:var(--text-muted);">※ 매일 오전 8시 정각 미팅 푸시 알림은 설치하신 APK(v1.0.2)에서 계속 정상 작동합니다.</div>
+                </div>
+              `,
+              footerHtml: `
+                <button class="btn" id="mCloseWv">닫기</button>
+                <a class="btn btn-primary" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 크롬으로 열기</a>
+              `,
+              onMount: (box) => { box.querySelector('#mCloseWv').onclick = closeModal; }
+            });
+            return;
+          }
           if (!window.LuminosGCal?.getClientId()) {
             toast('설정 탭에서 Google OAuth 클라이언트 ID를 먼저 입력해 주세요.', 'warn');
             navigate('settings');
