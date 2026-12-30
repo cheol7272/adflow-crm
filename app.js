@@ -184,7 +184,9 @@
     if (!wrap || !inp || !clr) return;
     const ph = state.view === 'quotes' && state.quoteSubTab === 'cards'
       ? '명함 상호명, 성함, 직함, 연락처, 이메일, 주소 검색...'
-      : TAB_SEARCH_META[state.view];
+      : (state.view === 'quotes' && state.quoteSubTab === 'proposals'
+          ? '제안서 제목, 파일명, 메모 검색...'
+          : TAB_SEARCH_META[state.view]);
     if (!ph) {
       wrap.classList.add('hidden');
       return;
@@ -1916,10 +1918,107 @@
   function renderQuotesSubTabs() {
     const qCnt = (state.db.quotes || []).length;
     const cCnt = (state.db.business_cards || []).length;
+    const pCnt = (state.db.proposals || []).length;
     return `
       <div class="seg-toggle" style="margin-bottom:14px;">
         <button type="button" class="seg-btn ${state.quoteSubTab === 'quotes' ? 'active' : ''}" data-quote-subtab="quotes">📄 견적서 목록 (${qCnt})</button>
         <button type="button" class="seg-btn ${state.quoteSubTab === 'cards' ? 'active' : ''}" data-quote-subtab="cards">📇 명함 관리 · OCR (${cCnt})</button>
+        <button type="button" class="seg-btn ${state.quoteSubTab === 'proposals' ? 'active' : ''}" data-quote-subtab="proposals">📎 제안서 관리 (${pCnt})</button>
+      </div>
+    `;
+  }
+
+  function proposalFileIcon(p) {
+    const s = String((p?.fileName || '') + ' ' + (p?.mimeType || '')).toLowerCase();
+    if (s.includes('pdf')) return '📕';
+    if (s.includes('ppt') || s.includes('presentation')) return '📊';
+    if (s.includes('xls') || s.includes('sheet')) return '📗';
+    if (s.includes('doc') || s.includes('word')) return '📘';
+    if (s.includes('image') || /\.(png|jpe?g|webp)/.test(s)) return '🖼️';
+    return '📎';
+  }
+
+  function blobToBase64Raw(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      reader.onerror = () => reject(new Error('파일 변환 실패'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function renderProposalsPanel() {
+    const list = (state.db.proposals || []).filter((p) =>
+      matchSearch(p.title, p.fileName, p.notes)
+    );
+    const gdriveOk = Boolean(window.LuminosGDrive?.isConnected());
+    return `
+      <div class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📎 제안서 파일 관리 (Google Drive 전용 저장)</h3>
+            <div class="card-sub">
+              ${gdriveOk
+                ? '✅ Google Drive 연동됨 — 업로드한 제안서는 구글 드라이브(<code>Proposals</code> 폴더)에만 저장되며, 견적서 발송 시 첨부 여부를 선택할 수 있습니다.'
+                : '⚠️ 파일 업로드 전 [설정]에서 Google Drive를 연결해 주세요. 기존 드라이브 공유 링크는 [+ 드라이브 링크 추가]로 바로 등록할 수 있습니다.'}
+            </div>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="form-group">
+            <label>제안서 표시 제목 (선택)</label>
+            <input class="input" id="proposalTitleInput" placeholder="예: 2027 엘리베이터 TV 매체소개서" />
+          </div>
+          <div class="form-group">
+            <label>비고 / 설명 (선택)</label>
+            <input class="input" id="proposalNotesInput" placeholder="예: 기본 회사소개서 + 단가 안내 포함" />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+            ＋ 제안서 파일 업로드 (Google Drive)
+            <input type="file" id="proposalFileInput" accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp" style="display:none;" />
+          </label>
+          <button type="button" class="btn btn-sm" data-action="add-proposal-link">＋ 드라이브 링크 추가</button>
+          <span id="proposalUploadMsg" style="font-size:12px;font-weight:600;color:var(--primary);"></span>
+        </div>
+        <div class="help-text" style="margin-top:8px;">
+          ※ Gmail 직접 발송 시 <strong>15MB 이하</strong> 드라이브 파일은 <strong>실제 첨부파일</strong>로 발송되며, 15MB 초과 파일·외부 링크는 메일 본문에 <strong>드라이브 열람/다운로드 링크</strong>로 자동 첨부됩니다.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">등록된 제안서 목록 (${list.length}건)</h3>
+            <div class="card-sub">견적서 미리보기·발송 화면에서 원하는 제안서를 선택해 함께 발송할 수 있습니다</div>
+          </div>
+        </div>
+        ${list.length === 0 ? `<div class="empty-state"><strong>등록된 제안서가 없습니다.</strong>상단에서 PDF·PPT 제안서 파일을 Google Drive에 추가해 보세요.</div>` : `
+          <div class="entity-grid">
+            ${list.map((p) => `
+              <div class="entity-card">
+                <div class="entity-card-top">
+                  <div style="min-width:0;">
+                    <h3 class="entity-title">${proposalFileIcon(p)} ${esc(p.title || p.fileName || '제안서')}</h3>
+                    <div class="entity-sub">${esc(p.fileName || '')}${p.fileSize ? ` · ${formatBytesShort(p.fileSize)}` : ''}</div>
+                  </div>
+                  <span class="badge ${p.storage === 'gdrive' ? 'badge-emerald' : 'badge-neutral'}">${p.storage === 'gdrive' ? 'Google Drive' : '외부 링크'}</span>
+                </div>
+                ${p.notes ? `<div class="entity-meta"><div>${esc(p.notes)}</div></div>` : ''}
+                ${p.fileSize > 15 * 1024 * 1024 ? `<div class="entity-meta"><div style="color:var(--amber);font-size:11.5px;">※ 15MB 초과 — 발송 시 드라이브 링크로 자동 첨부</div></div>` : ''}
+                <div class="entity-actions">
+                  ${p.driveUrl ? `<a class="btn btn-sm btn-soft" href="${esc(p.driveUrl)}" target="_blank" rel="noopener">드라이브 열기</a>` : ''}
+                  <button class="btn btn-sm btn-danger" data-action="delete-proposal" data-id="${esc(p.id)}">삭제</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
       </div>
     `;
   }
@@ -2145,6 +2244,9 @@
     const db = state.db;
     if (state.quoteSubTab === 'cards') {
       return renderQuotesSubTabs() + renderBusinessCardsPanel();
+    }
+    if (state.quoteSubTab === 'proposals') {
+      return renderQuotesSubTabs() + renderProposalsPanel();
     }
     const quotes = (db.quotes || []).filter((q) => {
       if (state.quoteStatusFilter !== 'all' && q.status !== state.quoteStatusFilter) return false;
@@ -4031,10 +4133,17 @@
     `;
   }
 
-  function buildQuoteShareText(q) {
+  function buildQuoteShareText(q, linkProposals = []) {
     const s = state.db.settings || {};
     const agencyName = s.agencyName || '루미노미디어';
     const total = toNum(q.totalAmount);
+    const propSection = (Array.isArray(linkProposals) && linkProposals.length > 0)
+      ? [
+          '',
+          '■ 첨부 제안서 링크',
+          ...linkProposals.map((p) => `• ${p.title || p.fileName}: ${p.driveUrl || ''}`)
+        ]
+      : [];
     return [
       `안녕하세요, ${agencyName} ${s.managerName || '강철 부장'}입니다.`,
       `요청하신 견적서를 아래와 같이 송부드립니다.`,
@@ -4054,6 +4163,7 @@
       }),
       '',
       q.notes ? `■ 비고사항\n${q.notes}` : '',
+      ...propSection,
       '',
       `${agencyName} | 사업자번호 ${s.businessNumber || '688-25-02102'}`,
       `주소: ${s.address || '서울시 도봉구 도봉로 152가길 54, 3층'}`,
@@ -4064,10 +4174,41 @@
   function openQuotePreviewModal(quoteId) {
     const q = (state.db.quotes || []).find((x) => x.id === quoteId);
     if (!q) return;
+    const proposals = state.db.proposals || [];
+    const proposalBoxHtml = `
+      <div style="margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <label style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:750;cursor:pointer;margin:0;">
+            <input type="checkbox" id="chkAttachProposal" ${proposals.length ? '' : 'disabled'} />
+            📎 제안서 첨부해서 발송하기
+          </label>
+          <button type="button" class="btn btn-sm" id="btnGoProposals">제안서 관리 (${proposals.length})</button>
+        </div>
+        ${proposals.length === 0 ? `
+          <div style="font-size:12px;color:var(--text-muted);margin-top:6px;">
+            등록된 제안서가 없습니다. 우측 <strong>[제안서 관리]</strong> 버튼으로 Google Drive에 제안서(PDF/PPT)를 추가하세요.
+          </div>
+        ` : `
+          <div id="proposalSelectList" class="hidden" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
+            ${proposals.map((p, idx) => {
+              const overLimit = p.fileSize > 15 * 1024 * 1024 || !p.driveFileId;
+              return `
+                <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;font-size:12.5px;">
+                  <input type="checkbox" class="qt-prop-chk" value="${esc(p.id)}" ${idx === 0 ? 'checked' : ''} />
+                  <span>${proposalFileIcon(p)}</span>
+                  <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><strong>${esc(p.title || p.fileName)}</strong>${p.fileSize ? ` <span style="color:var(--text-muted);">(${formatBytesShort(p.fileSize)})</span>` : ''}</span>
+                  <span class="badge ${overLimit ? 'badge-amber' : 'badge-emerald'}">${overLimit ? '링크 첨부' : '파일 첨부'}</span>
+                </label>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+    `;
     openModal({
       title: `견적서 미리보기 · 발송 (${q.quoteNumber})`,
       size: 'lg',
-      bodyHtml: buildQuoteDocHtml(q),
+      bodyHtml: buildQuoteDocHtml(q) + proposalBoxHtml,
       footerHtml: `
         <button class="btn btn-sm" id="btnQtPrint">🖨️ 인쇄 / PDF 저장</button>
         <button class="btn btn-sm" id="btnQtCopyMail">📋 메일 본문 복사</button>
@@ -4077,15 +4218,36 @@
         <button class="btn btn-sm btn-emerald" id="btnQtApprove">계약 전환</button>
       `,
       onMount: (box) => {
+        const chkAttach = box.querySelector('#chkAttachProposal');
+        const propListEl = box.querySelector('#proposalSelectList');
+        if (chkAttach && propListEl) {
+          propListEl.style.display = 'none';
+          chkAttach.onchange = () => {
+            propListEl.classList.toggle('hidden', !chkAttach.checked);
+            propListEl.style.display = chkAttach.checked ? 'flex' : 'none';
+          };
+        }
+        const getSelectedProposals = () => {
+          if (!chkAttach || !chkAttach.checked) return [];
+          const ids = Array.from(box.querySelectorAll('.qt-prop-chk:checked')).map((el) => el.value);
+          return proposals.filter((p) => ids.includes(p.id));
+        };
+        box.querySelector('#btnGoProposals').onclick = () => {
+          closeModal();
+          state.quoteSubTab = 'proposals';
+          navigate('quotes');
+        };
         box.querySelector('#btnQtPrint').onclick = () => {
           document.getElementById('printRoot').innerHTML = buildQuoteDocHtml(q);
           window.print();
         };
         box.querySelector('#btnQtCopyMail').onclick = () => {
-          copyText(buildQuoteShareText(q), '메일 본문을 복사했습니다! Gmail/카카오메일에 붙여넣고 PDF 첨부해 발송하세요.');
+          const sel = getSelectedProposals();
+          copyText(buildQuoteShareText(q, sel), sel.length ? '제안서 링크가 포함된 메일 본문을 복사했습니다!' : '메일 본문을 복사했습니다!');
         };
         box.querySelector('#btnQtShare').onclick = async () => {
-          const text = buildQuoteShareText(q);
+          const sel = getSelectedProposals();
+          const text = buildQuoteShareText(q, sel);
           if (navigator.share) {
             try {
               await navigator.share({ title: `${q.company} 견적서 (${q.quoteNumber})`, text });
@@ -4096,9 +4258,10 @@
           copyText(text, '견적서 발송 문구를 복사했습니다. 카톡/문자에 붙여넣으세요!');
         };
         box.querySelector('#btnQtMail').onclick = async () => {
+          const sel = getSelectedProposals();
           const agencyName = state.db.settings?.agencyName || '루미노미디어';
           const subject = encodeURIComponent(`[${agencyName}] ${q.company} ${q.title} 견적서 송부의 건 (${q.quoteNumber})`);
-          const body = encodeURIComponent(buildQuoteShareText(q));
+          const body = encodeURIComponent(buildQuoteShareText(q, sel));
           const to = encodeURIComponent(q.contactEmail || '');
           await markQuoteSent(q);
           window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
@@ -4107,6 +4270,7 @@
           const s = state.db.settings || {};
           const agencyName = s.agencyName || '루미노미디어';
           const senderEmail = (s.email || 'ktemplar@kakao.com').trim();
+          const selProps = getSelectedProposals();
           let recipient = (q.contactEmail || '').trim();
           if (!recipient) {
             const asked = prompt('수신자 이메일 주소를 입력하세요:', '');
@@ -4136,20 +4300,47 @@
           const btn = box.querySelector('#btnQtGmail');
           const origTxt = btn.textContent;
           btn.disabled = true;
-          btn.textContent = '발송 중…';
+          btn.textContent = selProps.length ? '제안서 준비 중…' : '발송 중…';
           try {
+            const attachments = [];
+            const linkProposals = [];
+            let totalBytes = 0;
+            for (const p of selProps) {
+              if (p.driveFileId && window.LuminosGDrive?.isConnected() && (totalBytes + Number(p.fileSize || 0) <= 15 * 1024 * 1024)) {
+                try {
+                  btn.textContent = `첨부 준비 (${p.title || p.fileName})…`;
+                  const blob = await window.LuminosGDrive.downloadFileBlob(p.driveFileId);
+                  if (totalBytes + blob.size <= 15 * 1024 * 1024) {
+                    const base64 = await blobToBase64Raw(blob);
+                    attachments.push({
+                      filename: p.fileName || (p.title + '.pdf'),
+                      mimeType: p.mimeType || blob.type || 'application/octet-stream',
+                      base64
+                    });
+                    totalBytes += blob.size;
+                    continue;
+                  }
+                } catch { /* fallback to Drive link */ }
+              }
+              if (p.driveUrl) linkProposals.push(p);
+            }
+            btn.textContent = '발송 중…';
             const subject = `[${agencyName}] ${q.company} ${q.title} 견적서 송부의 건 (${q.quoteNumber})`;
-            const bodyText = buildQuoteShareText(q);
+            const bodyText = buildQuoteShareText(q, linkProposals);
             await window.LuminosGmail.sendMail({
               to: recipient,
               subject,
               bodyText,
               fromName: agencyName,
               fromEmail: senderEmail,
-              replyTo: senderEmail
+              replyTo: senderEmail,
+              attachments
             });
             await markQuoteSent(q);
-            toast(`Gmail 발송 완료! (${recipient} / 발신인: ${agencyName} ${senderEmail})`, 'success');
+            const propSummary = [];
+            if (attachments.length) propSummary.push(`파일 첨부 ${attachments.length}건`);
+            if (linkProposals.length) propSummary.push(`링크 첨부 ${linkProposals.length}건`);
+            toast(`Gmail 발송 완료! (${recipient}${propSummary.length ? ' · 제안서 ' + propSummary.join(', ') : ''})`, 'success');
           } catch (err) {
             toast('Gmail 발송 실패: ' + err.message, 'error');
           } finally {
@@ -5015,6 +5206,33 @@
         if (act === 'delete-card') {
           if (confirm('이 명함 정보를 삭제하시겠습니까?')) { await deleteEntity('business_cards', id); toast('삭제되었습니다.'); }
         }
+        if (act === 'add-proposal-link') {
+          const url = prompt('제안서 Google Drive 공유 URL을 붙여넣으세요:');
+          if (!url || !url.trim()) return;
+          const titleVal = (document.getElementById('proposalTitleInput')?.value || '').trim();
+          const notesVal = (document.getElementById('proposalNotesInput')?.value || '').trim();
+          const title = titleVal || (prompt('제안서 표시 제목을 입력하세요:', '루미노미디어 제안서') || '').trim() || '루미노미디어 제안서';
+          const cleanUrl = url.trim();
+          const idMatch = cleanUrl.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+          await saveEntity('proposals', {
+            id: uid('prop'),
+            title,
+            fileName: title,
+            mimeType: '',
+            fileSize: 0,
+            driveFileId: idMatch ? idMatch[1] : '',
+            driveUrl: cleanUrl,
+            storage: cleanUrl.includes('drive.google.com') ? 'gdrive' : 'link',
+            notes: notesVal
+          });
+          toast('제안서 링크를 등록했습니다!', 'success');
+        }
+        if (act === 'delete-proposal') {
+          if (confirm('이 제안서 항목을 목록에서 삭제하시겠습니까?\n(Google Drive 원본 파일은 유지됩니다.)')) {
+            await deleteEntity('proposals', id);
+            toast('제안서 항목을 삭제했습니다.');
+          }
+        }
         if (act === 'quote-from-card') {
           const c = (state.db.business_cards || []).find((x) => x.id === id);
           if (c) openQuoteModal(null, {
@@ -5554,6 +5772,44 @@
         toast('미팅 일정을 저장하고 입력창을 초기화했습니다!', 'success');
         if (saveMode === 'gcal') {
           window.open(mtg.calendarUrl, '_blank', 'noopener');
+        }
+      };
+    }
+
+    // Proposal file upload -> Google Drive ONLY (Proposals subfolder)
+    const propFileInp = document.getElementById('proposalFileInput');
+    if (propFileInp) {
+      propFileInp.onchange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const msgEl = document.getElementById('proposalUploadMsg');
+        if (!window.LuminosGDrive || !window.LuminosGDrive.isConnected()) {
+          toast('Google Drive가 연결되어 있지 않습니다. [설정]에서 구글 드라이브를 먼저 연결해 주세요.', 'warn');
+          propFileInp.value = '';
+          return;
+        }
+        const titleVal = (document.getElementById('proposalTitleInput')?.value || '').trim();
+        const notesVal = (document.getElementById('proposalNotesInput')?.value || '').trim();
+        try {
+          if (msgEl) msgEl.textContent = `Google Drive 업로드 중… (${file.name})`;
+          const up = await window.LuminosGDrive.uploadBlob(file, file.name, 'Proposals');
+          await saveEntity('proposals', {
+            id: uid('prop'),
+            title: titleVal || file.name.replace(/\.[^.]+$/, ''),
+            fileName: up.name || file.name,
+            mimeType: up.mimeType || file.type || '',
+            fileSize: up.size || file.size || 0,
+            driveFileId: up.fileId || '',
+            driveUrl: up.url || '',
+            storage: 'gdrive',
+            notes: notesVal
+          });
+          toast('제안서가 Google Drive에 저장되고 목록에 추가되었습니다!', 'success');
+        } catch (err) {
+          toast('제안서 업로드 실패: ' + err.message, 'error');
+          if (msgEl) msgEl.textContent = '';
+        } finally {
+          propFileInp.value = '';
         }
       };
     }
