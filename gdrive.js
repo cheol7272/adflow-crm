@@ -148,6 +148,20 @@
     return uploadBlob(blob, filename, subfolder);
   }
 
+  async function downloadFileBlob(fileId) {
+    const tok = getToken();
+    if (!tok) throw new Error('GDRIVE_NOT_CONNECTED');
+    if (!fileId) throw new Error('파일 ID가 없습니다.');
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+      headers: { Authorization: `Bearer ${tok}` }
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.error?.message || `Google Drive 파일 다운로드 실패 (${res.status})`);
+    }
+    return res.blob();
+  }
+
   global.LuminosGDrive = {
     DRIVE_SCOPE,
     BACKUP_FOLDER_ID,
@@ -155,6 +169,7 @@
     getToken,
     setToken,
     uploadBlob,
-    uploadDataUrl
+    uploadDataUrl,
+    downloadFileBlob
   };
 })(window);
