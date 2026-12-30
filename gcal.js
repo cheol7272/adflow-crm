@@ -69,13 +69,51 @@
     return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/[\d.]+/i.test(ua) && !/Chrome\/[\d.]+\s+Mobile\s+Safari/i.test(ua));
   }
 
-  async function connect() {
-    if (isAndroidWebView()) {
-      throw new Error('ANDROID_WEBVIEW_BLOCKED');
+  function applyGrantedToken(accessToken, expiresIn, grantedScopeStr) {
+    setToken(accessToken, expiresIn);
+    const grantedScope = String(grantedScopeStr || '');
+    const hasDrive = !grantedScope || grantedScope.includes('drive.file');
+    if (hasDrive) {
+      localStorage.setItem('luminos_gcal_has_drive', '1');
+      if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
+        global.LuminosGDrive.setToken(accessToken, expiresIn);
+      }
+    } else {
+      localStorage.removeItem('luminos_gcal_has_drive');
     }
+    const hasGmail = !grantedScope || grantedScope.includes('gmail.send');
+    if (hasGmail) {
+      localStorage.setItem('luminos_gcal_has_gmail', '1');
+      if (global.LuminosGmail && global.LuminosGmail.setToken) {
+        global.LuminosGmail.setToken(accessToken, expiresIn);
+      }
+    } else {
+      localStorage.removeItem('luminos_gcal_has_gmail');
+    }
+  }
+
+  function receiveNativeToken(accessToken, expiresIn, grantedScope) {
+    if (!accessToken) return false;
+    applyGrantedToken(accessToken, Number(expiresIn || 3500), grantedScope || '');
+    try {
+      window.dispatchEvent(new CustomEvent('luminos:google-connected', {
+        detail: { hasDrive: localStorage.getItem('luminos_gcal_has_drive') === '1', hasGmail: localStorage.getItem('luminos_gcal_has_gmail') === '1' }
+      }));
+    } catch { /* ignore */ }
+    return true;
+  }
+
+  async function connect() {
     const clientId = getClientId();
     if (!clientId) {
       throw new Error('먼저 설정 탭에서 Google OAuth 클라이언트 ID를 입력·저장해 주세요.');
+    }
+    if (isAndroidWebView()) {
+      if (global.LuminoAndroid && typeof global.LuminoAndroid.startOAuthInBrowser === 'function') {
+        global.LuminoAndroid.startOAuthInBrowser(clientId);
+        return 'OAUTH_REDIRECTED';
+      }
+      throw new Error('ANDROID_WEBVIEW_BLOCKED');
     }
     await loadGis();
     return new Promise((resolve, reject) => {
@@ -87,26 +125,7 @@
             reject(new Error(resp.error_description || resp.error));
             return;
           }
-          setToken(resp.access_token, resp.expires_in);
-          const grantedScope = String(resp.scope || '');
-          const hasDrive = !grantedScope || grantedScope.includes('drive.file');
-          if (hasDrive) {
-            localStorage.setItem('luminos_gcal_has_drive', '1');
-            if (global.LuminosGDrive && global.LuminosGDrive.setToken) {
-              global.LuminosGDrive.setToken(resp.access_token, resp.expires_in);
-            }
-          } else {
-            localStorage.removeItem('luminos_gcal_has_drive');
-          }
-          const hasGmail = !grantedScope || grantedScope.includes('gmail.send');
-          if (hasGmail) {
-            localStorage.setItem('luminos_gcal_has_gmail', '1');
-            if (global.LuminosGmail && global.LuminosGmail.setToken) {
-              global.LuminosGmail.setToken(resp.access_token, resp.expires_in);
-            }
-          } else {
-            localStorage.removeItem('luminos_gcal_has_gmail');
-          }
+          applyGrantedToken(resp.access_token, resp.expires_in, resp.scope);
           resolve(resp.access_token);
         }
       });
@@ -248,6 +267,7 @@
     setClientId,
     isConnected,
     isAndroidWebView,
+    receiveNativeToken,
     hasToken: () => Boolean(getToken()),
     connect,
     disconnect,
