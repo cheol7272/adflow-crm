@@ -1,14 +1,14 @@
-const CACHE_NAME = 'luminos-shell-v33';
+const CACHE_NAME = 'luminos-shell-v34';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=33',
-  './app.js?v=33',
-  './cloud.js?v=33',
-  './gcal.js?v=33',
-  './gdrive.js?v=33',
-  './gmail.js?v=33',
-  './ocr.js?v=33',
+  './styles.css?v=34',
+  './app.js?v=34',
+  './cloud.js?v=34',
+  './gcal.js?v=34',
+  './gdrive.js?v=34',
+  './gmail.js?v=34',
+  './ocr.js?v=34',
   './manifest.webmanifest',
   './luminos-logo.png',
   './luminos-mark.png'
@@ -48,14 +48,34 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+self.addEventListener('push', (event) => {
+  let payload = { title: '루미노미디어 미팅 알림', body: '오늘 예정된 방문(미팅) 일정을 확인해 주세요.' };
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() };
+  } catch {
+    if (event.data) payload.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: './icon-192.png',
+      badge: './luminos-mark.png',
+      tag: 'luminos-meeting-8am',
+      renotify: true,
+      data: { url: payload.url || './#meetings' }
+    })
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || './';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const c of clients) {
         if ('focus' in c) return c.focus();
       }
-      if (self.clients.openWindow) return self.clients.openWindow('./');
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
     })
   );
 });
