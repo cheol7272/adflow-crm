@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./luminos-mark.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=35" />
+  <link rel="stylesheet" href="./styles.css?v=36" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -71,6 +71,13 @@
           </span>
           <span class="nav-label">수금 스케줄</span>
           <span class="nav-badge badge-rose hidden" id="badgePayments">0</span>
+        </button>
+        <button class="nav-item hidden" id="navAdmin" data-view="admin">
+          <span class="nav-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </span>
+          <span class="nav-label">관리자 · 회원 승인</span>
+          <span class="nav-badge badge-rose hidden" id="badgeAdminPending">0</span>
         </button>
         <button class="nav-item" data-view="settings">
           <span class="nav-icon" aria-hidden="true">
@@ -189,11 +196,11 @@
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
-  <script src="./cloud.js?v=35"></script>
-  <script src="./gcal.js?v=35"></script>
-  <script src="./gdrive.js?v=35"></script>
-  <script src="./gmail.js?v=35"></script>
-  <script src="./ocr.js?v=35"></script>
-  <script src="./app.js?v=35"></script>
+  <script src="./cloud.js?v=36"></script>
+  <script src="./gcal.js?v=36"></script>
+  <script src="./gdrive.js?v=36"></script>
+  <script src="./gmail.js?v=36"></script>
+  <script src="./ocr.js?v=36"></script>
+  <script src="./app.js?v=36"></script>
 </body>
 </html>
