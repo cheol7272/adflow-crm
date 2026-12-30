@@ -59,11 +59,11 @@ jobs:
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: 루미노미디어 CRM/ERP v1.0.3 (Android APK)
+          tag_name: v1.0.4
+          name: 루미노미디어 CRM/ERP v1.0.4 (Android APK)
           body: |
-            루미노미디어 광고대행 CRM/ERP 안드로이드 설치 파일 (v1.0.3)
-            - 수정: `크롬 브라우저로 열기` 클릭 시 앱 내부 새로고침 대신 실제 외부 크롬 브라우저 실행
+            루미노미디어 광고대행 CRM/ERP 안드로이드 설치 파일 (v1.0.4)
+            - 신규: APK 내부에서 구글 캘린더·드라이브·Gmail 직접 연동 지원 (크롬 OAuth 브릿지 + `luminomedia://oauth` 자동 복귀)
             - 포함: 매일 오전 8시(KST) 미팅 푸시 알림 (미팅 없는 날 미발송)
             - 외부 웹 접속 주소: https://cheol7272.github.io/adflow-crm/
           files: LuminoMedia.apk
