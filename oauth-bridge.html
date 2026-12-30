@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>루미노미디어 Google 계정 연동</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f4f6fb;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+      color: #15192c;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: #fff;
+      border: 1px solid #e2e6f0;
+      border-radius: 18px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(21, 25, 44, 0.08);
+    }
+    .logo { height: 42px; margin-bottom: 14px; object-fit: contain; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { font-size: 13.5px; color: #586079; line-height: 1.6; margin: 0 0 18px; word-break: keep-all; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      box-sizing: border-box;
+      height: 44px;
+      border-radius: 10px;
+      background: #3146e8;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14.5px;
+      text-decoration: none;
+      border: 0;
+      cursor: pointer;
+    }
+    .btn-sub { background: #eef1f8; color: #15192c; margin-top: 8px; }
+    .err { color: #d92d20; font-size: 13px; background: #fff1f0; border: 1px solid #fecdca; padding: 10px 12px; border-radius: 10px; margin-bottom: 14px; text-align: left; }
+    code { background: #f2f4f8; padding: 2px 6px; border-radius: 5px; font-size: 11.5px; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img src="./luminos-logo.png" alt="LUMINOS Media" class="logo" />
+    <h1 id="title">구글 계정 연동 중…</h1>
+    <div id="errBox" class="err" style="display:none;"></div>
+    <p id="desc">잠시만 기다려 주세요.</p>
+    <a id="returnBtn" class="btn" style="display:none;" href="luminomedia://oauth">루미노미디어 앱으로 돌아가기</a>
+    <a id="webBtn" class="btn btn-sub" href="https://cheol7272.github.io/adflow-crm/">웹 앱으로 이동</a>
+  </div>
+  <script>
+    (function () {
+      var REDIRECT_URI = 'https://cheol7272.github.io/adflow-crm/oauth-bridge.html';
+      var SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send';
+      var titleEl = document.getElementById('title');
+      var descEl = document.getElementById('desc');
+      var errEl = document.getElementById('errBox');
+      var returnBtn = document.getElementById('returnBtn');
+
+      function showError(msg) {
+        titleEl.textContent = '연동 중 오류가 발생했습니다';
+        errEl.style.display = 'block';
+        errEl.innerHTML = msg;
+        descEl.textContent = '아래 버튼으로 앱으로 돌아가거나 Google Cloud 설정을 확인해 주세요.';
+        returnBtn.style.display = 'inline-flex';
+        returnBtn.href = 'luminomedia://oauth?error=' + encodeURIComponent(msg);
+      }
+
+      // Case 1: Returned from Google with #access_token=... or ?error=...
+      var hashParams = new URLSearchParams(window.location.hash ? window.location.hash.slice(1) : '');
+      var queryParams = new URLSearchParams(window.location.search || '');
+
+      if (hashParams.get('access_token')) {
+        var token = hashParams.get('access_token');
+        var expiresIn = hashParams.get('expires_in') || '3500';
+        var scope = hashParams.get('scope') || SCOPE;
+        var state = hashParams.get('state') || '';
+        var deepLink = 'luminomedia://oauth?access_token=' + encodeURIComponent(token)
+          + '&expires_in=' + encodeURIComponent(expiresIn)
+          + '&scope=' + encodeURIComponent(scope)
+          + '&state=' + encodeURIComponent(state);
+
+        // Also clear token from address bar quickly
+        try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+
+        titleEl.textContent = '✅ 구글 계정 연동 완료!';
+        descEl.textContent = '루미노미디어 앱으로 자동 이동합니다. 자동으로 열리지 않으면 아래 버튼을 눌러 주세요.';
+        returnBtn.href = deepLink;
+        returnBtn.style.display = 'inline-flex';
+        setTimeout(function () { window.location.href = deepLink; }, 150);
+        return;
+      }
+
+      var err = hashParams.get('error') || queryParams.get('error');
+      if (err) {
+        var errDesc = hashParams.get('error_description') || queryParams.get('error_description') || err;
+        showError('오류: ' + errDesc + '<br/><br/>※ <code>redirect_uri_mismatch</code>인 경우 Google Cloud Console → OAuth 클라이언트 ID → <strong>승인된 리디렉션 URI</strong>에 아래 주소를 추가해 주세요:<br/><code>' + REDIRECT_URI + '</code>');
+        return;
+      }
+
+      // Case 2: Start OAuth flow in Chrome
+      var clientId = (queryParams.get('client_id') || '').trim();
+      var stateParam = (queryParams.get('state') || '').trim();
+      if (!clientId) {
+        showError('Google OAuth 클라이언트 ID가 전달되지 않았습니다. 앱 설정에서 ID를 먼저 저장해 주세요.');
+        return;
+      }
+      titleEl.textContent = 'Google 로그인 페이지로 이동 중…';
+      descEl.textContent = '크롬 브라우저에서 구글 계정을 선택하고 권한을 허용하면 앱으로 자동 복귀합니다.';
+      var authUrl = 'https://accounts.google.com/o/oauth2/v2/auth'
+        + '?client_id=' + encodeURIComponent(clientId)
+        + '&redirect_uri=' + encodeURIComponent(REDIRECT_URI)
+        + '&response_type=token'
+        + '&scope=' + encodeURIComponent(SCOPE)
+        + '&include_granted_scopes=true'
+        + '&prompt=consent'
+        + (stateParam ? '&state=' + encodeURIComponent(stateParam) : '');
+      window.location.replace(authUrl);
+    })();
+  </script>
+</body>
+</html>
