@@ -347,7 +347,12 @@
           syncTabSearchBar();
           updateBadges();
           render();
-          if (!silent) checkAutoBrowserNotification();
+          syncAndroidMeetingAlarms();
+          scheduleBrowserMorningTimer();
+          if (!silent) {
+            checkAutoBrowserNotification();
+            checkMorningMeetingNotification();
+          }
           return;
         }
       }
@@ -373,7 +378,12 @@
       syncTabSearchBar();
       updateBadges();
       render();
-      if (!silent) checkAutoBrowserNotification();
+      syncAndroidMeetingAlarms();
+      scheduleBrowserMorningTimer();
+      if (!silent) {
+        checkAutoBrowserNotification();
+        checkMorningMeetingNotification();
+      }
     } catch (err) {
       setSyncStatus(false);
       if (!isLocalOrigin()) {
@@ -409,6 +419,7 @@
       setSyncStatus(true);
       updateBadges();
       render();
+      if (col === 'meetings') syncAndroidMeetingAlarms();
       return saved;
     }
     const resp = await api('/api/entity/' + col, {
@@ -424,6 +435,7 @@
     setSyncStatus(true);
     updateBadges();
     render();
+    if (col === 'meetings') syncAndroidMeetingAlarms();
     return resp.item;
   }
 
@@ -435,6 +447,7 @@
       setSyncStatus(true);
       updateBadges();
       render();
+      if (col === 'meetings') syncAndroidMeetingAlarms();
       return;
     }
     const resp = await api('/api/entity/' + col + '/' + encodeURIComponent(id), {
@@ -445,6 +458,7 @@
     setSyncStatus(true);
     updateBadges();
     render();
+    if (col === 'meetings') syncAndroidMeetingAlarms();
   }
 
   async function uploadImage(dataUrl, filename) {
@@ -673,6 +687,102 @@
 
   function canUseNotifications() {
     return typeof window !== 'undefined' && 'Notification' in window && window.isSecureContext;
+  }
+
+  const MORNING_ALARM_KEY = 'luminos_mtg_8am_enabled';
+  const MORNING_SENT_KEY = 'luminos_mtg_8am_sent_date';
+  let morningAlarmTimer = null;
+
+  function isMorningAlarmEnabled() {
+    if (window.LuminoAndroid && typeof window.LuminoAndroid.isMeetingAlarmEnabled === 'function') {
+      try { return Boolean(window.LuminoAndroid.isMeetingAlarmEnabled()); } catch { /* ignore */ }
+    }
+    return localStorage.getItem(MORNING_ALARM_KEY) !== '0';
+  }
+
+  function syncAndroidMeetingAlarms() {
+    if (!window.LuminoAndroid || typeof window.LuminoAndroid.syncMeetings !== 'function') return;
+    try {
+      const compact = (state.db?.meetings || []).map((m) => ({
+        date: m.date || '',
+        company: m.company || '',
+        branch: m.branch || ''
+      }));
+      window.LuminoAndroid.syncMeetings(JSON.stringify(compact));
+    } catch { /* ignore */ }
+  }
+
+  function getTodayMeetingsSummary() {
+    const todayIso = todayStr();
+    const items = (state.db?.meetings || [])
+      .filter((m) => extractDatePart(m.date) === todayIso)
+      .sort((a, b) => extractTimePart(a.date).localeCompare(extractTimePart(b.date)));
+    if (items.length === 0) return { count: 0, title: '', body: '' };
+    const lines = items.slice(0, 3).map((m) => {
+      const t = extractTimePart(m.date) || '';
+      return `${t} ${m.company || '광고주'}${m.branch ? ` (${m.branch})` : ''}`.trim();
+    });
+    if (items.length > 3) lines.push(`외 ${items.length - 3}건`);
+    return {
+      count: items.length,
+      title: `루미노미디어 · 오늘 미팅 ${items.length}건`,
+      body: lines.join('\n')
+    };
+  }
+
+  async function fireAppNotification(title, body) {
+    if (window.LuminoAndroid && typeof window.LuminoAndroid.testNotification === 'function') {
+      // Native APK handles 8AM automatically via AlarmManager
+      return true;
+    }
+    if (!canUseNotifications() || Notification.permission !== 'granted') return false;
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration?.();
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, {
+          body,
+          icon: './icon-192.png',
+          badge: './luminos-mark.png',
+          tag: 'luminos-meeting-8am',
+          renotify: true,
+          data: { url: './#meetings' }
+        });
+        return true;
+      }
+    } catch { /* fallback */ }
+    new Notification(title, { body, icon: './icon-192.png' });
+    return true;
+  }
+
+  async function checkMorningMeetingNotification() {
+    if (window.LuminoAndroid) return; // Native AlarmManager handles APK
+    if (!isMorningAlarmEnabled()) return;
+    if (!canUseNotifications() || Notification.permission !== 'granted') return;
+    const now = new Date();
+    const todayIso = todayStr();
+    if (now.getHours() < 8) return;
+    if (localStorage.getItem(MORNING_SENT_KEY) === todayIso) return;
+    const summary = getTodayMeetingsSummary();
+    if (summary.count === 0) return; // 미팅이 없는 날은 푸시 발송 안 함
+    const sent = await fireAppNotification(summary.title, summary.body);
+    if (sent) localStorage.setItem(MORNING_SENT_KEY, todayIso);
+  }
+
+  function scheduleBrowserMorningTimer() {
+    if (morningAlarmTimer) clearTimeout(morningAlarmTimer);
+    if (window.LuminoAndroid || !isMorningAlarmEnabled()) return;
+    const now = new Date();
+    const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8, 0, 5, 0);
+    if (target.getTime() <= now.getTime()) {
+      target.setDate(target.getDate() + 1);
+    }
+    const ms = target.getTime() - now.getTime();
+    if (ms > 0 && ms < 86400000 * 2) {
+      morningAlarmTimer = setTimeout(() => {
+        checkMorningMeetingNotification();
+        scheduleBrowserMorningTimer();
+      }, ms);
+    }
   }
 
   function checkAutoBrowserNotification() {
@@ -2731,6 +2841,31 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn btn-sm" data-action="test-browser-alert">🔔 브라우저 알림 권한/테스트</button>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div>
+            <h3 class="card-title">⏰ 매일 오전 8시 미팅 푸시 알림</h3>
+            <div class="card-sub">
+              상태: ${isMorningAlarmEnabled()
+                ? '<strong style="color:var(--emerald)">켜짐 (방문 있는 날만 08:00 발송)</strong>'
+                : '<strong style="color:var(--amber)">꺼짐</strong>'}
+              · 오늘 미팅: <strong>${(state.db.meetings || []).filter((m) => extractDatePart(m.date) === todayStr()).length}건</strong>
+              ${(state.db.meetings || []).filter((m) => extractDatePart(m.date) === todayStr()).length === 0 ? '(오늘은 푸시 발송 안 함)' : '(08:00 발송 대상)'}
+            </div>
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            • 미팅이 있는 날만 <strong>매일 오전 8시(한국시간)</strong>에 일정 요약을 푸시 알림으로 보내드립니다.<br/>
+            • 미팅이 없는 날은 알림을 보내지 않습니다.<br/>
+            • <strong>안드로이드 APK(v1.0.2)</strong>에서는 앱을 완전히 종료하거나 휴대폰을 재부팅해도 오전 8시에 정각 알림이 울립니다.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${isMorningAlarmEnabled() ? 'btn-danger' : 'btn-primary'}" data-action="toggle-morning-alarm">
+              ${isMorningAlarmEnabled() ? '오전 8시 알림 끄기' : '오전 8시 알림 켜기'}
+            </button>
+            <button class="btn btn-sm btn-soft" data-action="test-morning-alarm">🔔 8시 알림 테스트</button>
+            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.2/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.2 받기</a>
           </div>
         </div>
 
@@ -4904,6 +5039,48 @@
           if (confirm('이 캠페인을 삭제하시겠습니까?')) { await deleteEntity('campaigns', id); toast('삭제되었습니다.'); }
         }
         if (act === 'test-browser-alert') triggerBrowserNotificationTest();
+        if (act === 'toggle-morning-alarm') {
+          const next = !isMorningAlarmEnabled();
+          localStorage.setItem(MORNING_ALARM_KEY, next ? '1' : '0');
+          if (window.LuminoAndroid && typeof window.LuminoAndroid.setMeetingAlarmEnabled === 'function') {
+            window.LuminoAndroid.setMeetingAlarmEnabled(next);
+            toast(next ? '안드로이드 오전 8시 미팅 알림을 켰습니다!' : '오전 8시 미팅 알림을 껐습니다.', next ? 'success' : 'default');
+            render();
+            return;
+          }
+          if (next && canUseNotifications() && Notification.permission !== 'granted') {
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') {
+              toast('브라우저 알림 권한을 허용해야 오전 8시 알림을 받을 수 있습니다.', 'warn');
+            }
+          }
+          scheduleBrowserMorningTimer();
+          toast(next ? '오전 8시 미팅 알림을 켰습니다! (방문 없는 날은 미발송)' : '오전 8시 미팅 알림을 껐습니다.', next ? 'success' : 'default');
+          render();
+        }
+        if (act === 'test-morning-alarm') {
+          if (window.LuminoAndroid && typeof window.LuminoAndroid.testNotification === 'function') {
+            window.LuminoAndroid.testNotification();
+            toast('안드로이드 테스트 알림을 발송했습니다.', 'success');
+            return;
+          }
+          if (!canUseNotifications()) {
+            toast('이 환경에서는 브라우저 알림을 지원하지 않습니다. APK v1.0.2를 설치해 주세요.', 'warn');
+            return;
+          }
+          if (Notification.permission !== 'granted') {
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') {
+              toast('알림 권한이 차단되어 있습니다. 브라우저 설정에서 허용해 주세요.', 'warn');
+              return;
+            }
+          }
+          const sum = getTodayMeetingsSummary();
+          const title = sum.count > 0 ? sum.title : '루미노미디어 오전 8시 알림 테스트';
+          const body = sum.count > 0 ? sum.body : '오늘은 등록된 미팅이 없어 실제로는 푸시가 발송되지 않습니다.';
+          await fireAppNotification(title, body);
+          toast('테스트 알림을 보냈습니다!', 'success');
+        }
         if (act === 'new-payment') openPaymentModal();
         if (act === 'edit-payment') openPaymentModal((state.db.payments || []).find((x) => x.id === id));
         if (act === 'delete-payment') {
