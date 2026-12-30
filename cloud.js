@@ -409,7 +409,7 @@
       quoteTemplate: (s.quote_template && typeof s.quote_template === 'object') ? s.quote_template : {}
     } : {
       agencyName: '루미노미디어', ceoName: '', businessNumber: '', address: '',
-      phone: '', email: 'ktemplar@kakao.com', bankAccount: '', defaultAlertDays: 7,
+      phone: '', email: user.email || '', bankAccount: '', defaultAlertDays: 7,
       defaultFeeRate: 0, vatIncludedByDefault: true, quoteTemplate: {}
     };
 
