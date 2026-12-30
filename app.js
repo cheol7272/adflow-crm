@@ -3258,7 +3258,7 @@
               ${isMorningAlarmEnabled() ? '오전 8시 알림 끄기' : '오전 8시 알림 켜기'}
             </button>
             <button class="btn btn-sm btn-soft" data-action="test-morning-alarm">🔔 8시 알림 테스트</button>
-            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.3 받기</a>
+            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
           </div>
         </div>
 
@@ -3403,14 +3403,12 @@
                 : '<strong style="color:var(--amber)">재연결 필요</strong>'}
             </div>
           </div>
-          ${window.LuminosGCal?.isAndroidWebView?.() ? `
+          ${(window.LuminosGCal?.isAndroidWebView?.() && !(window.LuminoAndroid && typeof window.LuminoAndroid.startOAuthInBrowser === 'function')) ? `
             <div style="background:var(--amber-soft);border:1px solid #f4d392;border-radius:10px;padding:10px 12px;font-size:12px;color:#7a4600;line-height:1.55;">
-              <strong>⚠️ 안드로이드 앱(APK) 안내:</strong> Google 보안 정책(<code>disallowed_useragent</code>)상 앱 내 WebView에서는 구글 OAuth 팝업이 차단됩니다.<br/>
-              <strong>Calendar · Drive · Gmail 연동</strong>은 아래 버튼으로 <strong>크롬(Chrome) 브라우저</strong>에서 열어 연결해 주세요. (오전 8시 미팅 알림은 APK에서 정상 작동합니다.)
+              <strong>⚠️ 안드로이드 구버전 APK 안내:</strong> 앱 안에서 바로 구글 연동을 하려면 <strong>APK v1.0.4</strong>로 업데이트해 주세요! (또는 크롬 브라우저에서 열어 연결 가능)
               <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm btn-primary" data-action="open-in-chrome">🌐 크롬 브라우저로 열기</button>
+                <a class="btn btn-sm btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
                 <button type="button" class="btn btn-sm" data-action="copy-app-url">📋 주소 복사</button>
-                <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">APK v1.0.3 받기</a>
               </div>
             </div>
           ` : ''}
@@ -3508,6 +3506,12 @@
                   <button type="button" class="btn btn-sm" data-copy-text="http://localhost:8080" style="height:24px;padding:0 8px;font-size:11px;">복사</button>
                 </div>
               </li>
+              <li><strong>승인된 리디렉션 URI</strong> (APK v1.0.4 내부 연동용 필수)에 아래 주소를 추가:
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;">
+                  <code>https://cheol7272.github.io/adflow-crm/oauth-bridge.html</code>
+                  <button type="button" class="btn btn-sm" data-copy-text="https://cheol7272.github.io/adflow-crm/oauth-bridge.html" style="height:24px;padding:0 8px;font-size:11px;">복사</button>
+                </div>
+              </li>
               <li>발급된 <code>.apps.googleusercontent.com</code> ID를 <strong>설정 → Calendar · Drive · Gmail 통합 연동</strong>에 저장 후 <strong>연결</strong> 클릭</li>
             </ol>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3543,7 +3547,7 @@
               앱을 닫아둔 상태에서도 미팅이 있는 날만 오전 8시 정각에 알림을 받으려면 APK v1.0.2를 설치하고 알림 권한을 허용해 주세요.
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.3/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.3 다운로드 ↗</a>
+              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.4 다운로드 ↗</a>
               <a class="btn btn-sm" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 외부 웹 앱 주소 ↗</a>
             </div>
           </div>
@@ -6196,39 +6200,20 @@
           render();
         }
         if (act === 'gcal-connect-quick') {
-          if (window.LuminosGCal?.isAndroidWebView?.()) {
+          if (window.LuminosGCal?.isAndroidWebView?.() && !(window.LuminoAndroid && typeof window.LuminoAndroid.startOAuthInBrowser === 'function')) {
             openModal({
-              title: '⚠️ 안드로이드 앱(APK) 구글 연동 안내',
+              title: '⚠️ 안드로이드 구버전 APK 안내',
               size: 'sm',
               bodyHtml: `
                 <div class="stack" style="font-size:13px;line-height:1.65;">
-                  <div>Google 보안 정책(<code>disallowed_useragent</code>)으로 인해 <strong>안드로이드 APK 내부(WebView)</strong>에서는 구글 OAuth 로그인 팝업이 차단됩니다.</div>
-                  <div style="padding:10px 12px;background:var(--surface-alt);border-radius:10px;border:1px solid var(--border);">
-                    <strong>해결 방법:</strong><br/>
-                    1. 아래 버튼으로 <strong>크롬(Chrome) 브라우저</strong>에서 앱 열기<br/>
-                    2. 크롬 <strong>⋮ 메뉴 → 홈 화면에 추가</strong> (앱처럼 전체화면 사용)<br/>
-                    3. 크롬에서 로그인 → <strong>설정 → 구글 연결</strong>하면 캘린더·드라이브·Gmail이 모두 정상 작동합니다!
-                  </div>
-                  <div style="font-size:12px;color:var(--text-muted);">※ 매일 오전 8시 정각 미팅 푸시 알림은 설치하신 APK(v1.0.2)에서 계속 정상 작동합니다.</div>
+                  <div>현재 설치된 구버전 APK에서는 Google OAuth 연동이 차단됩니다. <strong>APK v1.0.4</strong>를 설치하시면 앱 안에서 구글 연결 버튼만으로 <strong>크롬 인증 → 앱 자동 복귀</strong>되어 캘린더·드라이브·Gmail이 모두 정상 작동합니다!</div>
                 </div>
               `,
               footerHtml: `
                 <button class="btn" id="mCloseWv">닫기</button>
-                <button type="button" class="btn" id="mCopyUrlWv">📋 주소 복사</button>
-                <button type="button" class="btn btn-primary" id="mOpenChromeWv">🌐 크롬으로 열기</button>
+                <a class="btn btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
               `,
-              onMount: (box) => {
-                box.querySelector('#mCloseWv').onclick = closeModal;
-                box.querySelector('#mCopyUrlWv').onclick = () => copyText('https://cheol7272.github.io/adflow-crm/', '앱 주소를 복사했습니다! 크롬 브라우저 주소창에 붙여넣어 주세요.');
-                box.querySelector('#mOpenChromeWv').onclick = () => {
-                  const target = 'https://cheol7272.github.io/adflow-crm/';
-                  if (window.LuminoAndroid && typeof window.LuminoAndroid.openExternalBrowser === 'function') {
-                    window.LuminoAndroid.openExternalBrowser(target);
-                  } else {
-                    copyText(target, '앱 주소를 복사했습니다! APK v1.0.3 업데이트 전에는 크롬 앱에 붙여넣어 열어 주세요.');
-                  }
-                };
-              }
+              onMount: (box) => { box.querySelector('#mCloseWv').onclick = closeModal; }
             });
             return;
           }
@@ -6238,7 +6223,11 @@
             return;
           }
           try {
-            await window.LuminosGCal.connect();
+            const res = await window.LuminosGCal.connect();
+            if (res === 'OAUTH_REDIRECTED') {
+              toast('크롬 브라우저에서 구글 로그인을 완료하면 앱으로 자동 복귀합니다!', 'success');
+              return;
+            }
             const drvOk = window.LuminosGDrive?.isConnected();
             const gmOk = window.LuminosGmail?.isConnected();
             const parts = ['캘린더'];
@@ -6874,6 +6863,14 @@
   }
 
   // ---------- Global Wiring ----------
+  window.addEventListener('luminos:google-connected', (ev) => {
+    const d = ev?.detail || {};
+    const parts = ['캘린더'];
+    if (d.hasDrive) parts.push('드라이브');
+    if (d.hasGmail) parts.push('Gmail');
+    toast(`${parts.join(' · ')} 통합 연동 완료!`, 'success');
+    render();
+  });
   function init() {
     document.querySelectorAll('[data-view]').forEach((btn) => {
       btn.onclick = () => navigate(btn.dataset.view);
