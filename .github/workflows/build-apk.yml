@@ -59,13 +59,13 @@ jobs:
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.1
-          name: 루미노미디어 CRM/ERP v1.0.1 (Android APK)
+          tag_name: v1.0.2
+          name: 루미노미디어 CRM/ERP v1.0.2 (Android APK)
           body: |
-            루미노미디어 광고대행 CRM/ERP 안드로이드 설치 파일 (v1.0.1)
-            - 개선: 전체 화면 전용 로그인 페이지 적용 (모바일 터치/뒤로가기 닫힘 버그 해결)
-            - 개선: WebView 쿠키/세션 허용, 캐시 자동 갱신, 네트워크 오류 재시도 화면 추가
-            - 개선: 앱 이름 `루미노미디어` 및 새 회사 로고 런처 아이콘 적용
+            루미노미디어 광고대행 CRM/ERP 안드로이드 설치 파일 (v1.0.2)
+            - 신규: 미팅이 있는 날 매일 오전 8시(한국시간) 안드로이드 앱 푸시 알림 자동 발송 (미팅 없는 날은 발송 안 함)
+            - 신규: 재부팅 후에도 오전 8시 알림 자동 유지 (BootReceiver)
+            - 개선: 설정 탭에서 오전 8시 알림 켜기/끄기 및 즉시 테스트 지원
             - 외부 웹 접속 주소: https://cheol7272.github.io/adflow-crm/
           files: LuminoMedia.apk
         env:
