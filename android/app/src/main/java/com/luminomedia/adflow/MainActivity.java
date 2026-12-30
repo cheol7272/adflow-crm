@@ -108,6 +108,29 @@ public class MainActivity extends AppCompatActivity {
                 "방문(미팅) 일정이 있는 날 오전 8시에 이처럼 알림이 울립니다."
             );
         }
+
+        @JavascriptInterface
+        public void openExternalBrowser(String url) {
+            runOnUiThread(() -> {
+                String target = (url != null && !url.isEmpty()) ? url : APP_URL;
+                openInChromeOrBrowser(Uri.parse(target));
+            });
+        }
+    }
+
+    private void openInChromeOrBrowser(Uri uri) {
+        try {
+            Intent chrome = new Intent(Intent.ACTION_VIEW, uri);
+            chrome.setPackage("com.android.chrome");
+            chrome.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(chrome);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_VIEW, uri);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(fallback);
+            } catch (Exception ignored) {}
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -144,6 +167,18 @@ public class MainActivity extends AppCompatActivity {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme() != null ? uri.getScheme() : "";
                 String host = uri.getHost() != null ? uri.getHost() : "";
+                if (scheme.equals("intent")) {
+                    try {
+                        Intent intent = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                        startActivity(intent);
+                    } catch (Exception ignored) {
+                        try {
+                            String fallback = "https://cheol7272.github.io/adflow-crm/";
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fallback)));
+                        } catch (Exception ignored2) {}
+                    }
+                    return true;
+                }
                 if (scheme.equals("mailto") || scheme.equals("tel") || scheme.equals("sms")
                     || host.contains("calendar.google.com") || host.contains("drive.google.com")) {
                     try {
@@ -151,11 +186,17 @@ public class MainActivity extends AppCompatActivity {
                     } catch (Exception ignored) {}
                     return true;
                 }
-                if (host.endsWith("cheol7272.github.io")) {
+                if ((scheme.equals("https") || scheme.equals("http"))
+                    && host.endsWith("cheol7272.github.io")
+                    && uri.getQueryParameter("external") == null) {
                     return false;
                 }
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    Uri openUri = uri;
+                    if (uri.getQueryParameter("external") != null) {
+                        openUri = Uri.parse(uri.toString().replaceAll("([?&])external=[^&]*&?", "$1").replaceAll("[?&]$", ""));
+                    }
+                    openInChromeOrBrowser(openUri);
                 } catch (Exception ignored) {}
                 return true;
             }
