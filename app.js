@@ -1025,6 +1025,7 @@
     if (!sameRoute(prev, next)) pushNavHistory(prev, next);
     if (kind === 'quote') syncTabSearchBar();
     render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
   function handleBackNavigation() {
@@ -2129,7 +2130,7 @@
           `).join('')}
         </div>
         <div class="toolbar-actions">
-          <button class="btn btn-sm" data-action="new-meeting">+ 일반 미팅 등록</button>
+          <button class="btn btn-sm" data-action="open-meeting-input">+ 일반 미팅 등록</button>
         </div>
       </div>
 
