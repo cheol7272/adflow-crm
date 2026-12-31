@@ -45,7 +45,11 @@
   async function signUp(email, password, displayName = '') {
     const sb = initClient();
     if (!sb) throw new Error('Supabase SDK를 불러오지 못했습니다. 인터넷 연결을 확인하세요.');
-    const opts = displayName ? { data: { display_name: displayName } } : undefined;
+    const redirectTo = (typeof window !== 'undefined' && window.location)
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://cheol7272.github.io/adflow-crm/';
+    const opts = { emailRedirectTo: redirectTo };
+    if (displayName) opts.data = { display_name: displayName };
     const { data, error } = await sb.auth.signUp({ email, password, options: opts });
     if (error) throw error;
     currentUser = data.session?.user || null;
