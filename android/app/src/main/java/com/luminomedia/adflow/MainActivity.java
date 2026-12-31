@@ -41,6 +41,8 @@ public class MainActivity extends AppCompatActivity {
     private String pendingOAuthState = null;
     private String pendingTokenJs = null;
     private boolean pageLoaded = false;
+    private long lastBackPressAt = 0L;
+    private android.widget.Toast exitToast = null;
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
         registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -147,6 +149,11 @@ public class MainActivity extends AppCompatActivity {
                 openInChromeOrBrowser(Uri.parse(bridgeUrl));
             });
         }
+
+        @JavascriptInterface
+        public boolean supportsBackHandler() {
+            return true;
+        }
     }
 
     @Override
@@ -208,6 +215,23 @@ public class MainActivity extends AppCompatActivity {
             webView.postDelayed(() -> webView.evaluateJavascript(js, null), 250);
         } else {
             pendingTokenJs = js;
+        }
+    }
+
+    private void handleHomeOrFallbackBack() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressAt < 2000L) {
+            if (exitToast != null) exitToast.cancel();
+            finish();
+        } else {
+            lastBackPressAt = now;
+            if (exitToast != null) exitToast.cancel();
+            exitToast = android.widget.Toast.makeText(
+                MainActivity.this,
+                "'뒤로' 버튼을 한 번 더 누르면 앱이 종료됩니다.",
+                android.widget.Toast.LENGTH_SHORT
+            );
+            exitToast.show();
         }
     }
 
@@ -348,8 +372,27 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (webView.canGoBack()) webView.goBack();
-                else finish();
+                if (webView == null) {
+                    handleHomeOrFallbackBack();
+                    return;
+                }
+                webView.evaluateJavascript(
+                    "(function(){try{return window.LuminosBack?window.LuminosBack.handle():'fallback';}catch(e){return 'fallback';}})()",
+                    value -> {
+                        if ("\"handled\"".equals(value)) {
+                            return;
+                        }
+                        if ("\"home_exit\"".equals(value)) {
+                            handleHomeOrFallbackBack();
+                            return;
+                        }
+                        if (webView.canGoBack()) {
+                            webView.goBack();
+                        } else {
+                            handleHomeOrFallbackBack();
+                        }
+                    }
+                );
             }
         });
 

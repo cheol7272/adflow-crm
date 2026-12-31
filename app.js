@@ -76,6 +76,7 @@
     // Contract OCR draft workspace
     ocrDraft: null,
     contractMediaDraft: [],
+    navHistory: [],
     activeModalClose: null
   };
 
@@ -953,14 +954,133 @@
   }
 
   // ---------- Navigation ----------
-  function navigate(view) {
+  function snapshotRoute() {
+    return {
+      view: state.view,
+      meetingSubTab: state.meetingSubTab || 'list',
+      quoteSubTab: state.quoteSubTab || 'quotes'
+    };
+  }
+
+  function sameRoute(a, b) {
+    if (!a || !b) return false;
+    return a.view === b.view
+      && (a.meetingSubTab || 'list') === (b.meetingSubTab || 'list')
+      && (a.quoteSubTab || 'quotes') === (b.quoteSubTab || 'quotes');
+  }
+
+  function hasNativeBackBridge() {
+    return Boolean(
+      window.LuminoAndroid
+      && typeof window.LuminoAndroid.supportsBackHandler === 'function'
+      && window.LuminoAndroid.supportsBackHandler()
+    );
+  }
+
+  function pushNavHistory(prevEntry, nextEntry) {
+    if (!prevEntry || sameRoute(prevEntry, nextEntry)) return;
+    const last = state.navHistory[state.navHistory.length - 1];
+    if (!sameRoute(last, prevEntry)) {
+      state.navHistory.push(prevEntry);
+      if (state.navHistory.length > 50) state.navHistory.shift();
+    }
+    if (!hasNativeBackBridge() && window.history && window.history.pushState) {
+      try {
+        window.history.pushState({ luminosRoute: nextEntry }, '');
+      } catch { /* ignore */ }
+    }
+  }
+
+  function canAccessView(view) {
+    if (!VIEW_META[view]) return false;
+    if (view === 'admin' && !isAdminUser()) return false;
+    if (view !== 'settings' && view !== 'dashboard'
+      && ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'].includes(view)
+      && !hasPermission(view)) {
+      return false;
+    }
+    return true;
+  }
+
+  function applyRouteSnapshot(entry) {
+    const view = canAccessView(entry?.view) ? entry.view : 'dashboard';
+    state.view = view;
+    if (entry?.meetingSubTab) state.meetingSubTab = entry.meetingSubTab;
+    if (entry?.quoteSubTab) state.quoteSubTab = entry.quoteSubTab;
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === view);
+    });
+    document.getElementById('pageTitle').textContent = VIEW_META[view].title;
+    document.getElementById('pageSubtitle').textContent = VIEW_META[view].sub;
+    syncTabSearchBar();
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function switchSubTab(kind, value) {
+    const prev = snapshotRoute();
+    if (kind === 'meeting') state.meetingSubTab = value;
+    if (kind === 'quote') state.quoteSubTab = value;
+    const next = snapshotRoute();
+    if (!sameRoute(prev, next)) pushNavHistory(prev, next);
+    if (kind === 'quote') syncTabSearchBar();
+    render();
+  }
+
+  function handleBackNavigation() {
+    if (document.body.classList.contains('auth-locked')) return 'home_exit';
+    const backdrop = document.getElementById('modalBackdrop');
+    if (backdrop && !backdrop.classList.contains('hidden')) {
+      closeModal();
+      return 'handled';
+    }
+    const cur = snapshotRoute();
+    while (state.navHistory.length > 0) {
+      const prev = state.navHistory.pop();
+      if (!prev || sameRoute(prev, cur)) continue;
+      if (!canAccessView(prev.view)) continue;
+      applyRouteSnapshot(prev);
+      return 'handled';
+    }
+    if (state.view === 'meetings' && state.meetingSubTab !== 'list') {
+      applyRouteSnapshot({ ...cur, meetingSubTab: 'list' });
+      return 'handled';
+    }
+    if (state.view === 'quotes' && state.quoteSubTab !== 'quotes') {
+      applyRouteSnapshot({ ...cur, quoteSubTab: 'quotes' });
+      return 'handled';
+    }
+    if (state.view !== 'dashboard') {
+      applyRouteSnapshot({ view: 'dashboard', meetingSubTab: 'list', quoteSubTab: 'quotes' });
+      return 'handled';
+    }
+    return 'home_exit';
+  }
+
+  window.LuminosBack = { handle: handleBackNavigation };
+
+  function navigate(view, opts = {}) {
     if (!VIEW_META[view]) view = 'dashboard';
     if (view === 'admin' && !isAdminUser()) view = 'dashboard';
     if (view !== 'settings' && view !== 'dashboard' && ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'].includes(view) && !hasPermission(view)) {
       toast('이 메뉴에 대한 접근 권한이 없습니다. 관리자에게 문의하세요.', 'warn');
       view = 'dashboard';
     }
+    const prev = snapshotRoute();
+    if (view === 'dashboard' && !opts.fromBack) {
+      state.navHistory = [];
+    }
     state.view = view;
+    if (opts.meetingSubTab) state.meetingSubTab = opts.meetingSubTab;
+    if (opts.quoteSubTab) state.quoteSubTab = opts.quoteSubTab;
+    const next = snapshotRoute();
+    if (!opts.fromBack && view !== 'dashboard' && !sameRoute(prev, next)) {
+      pushNavHistory(prev, next);
+    } else if (!opts.fromBack && view === 'dashboard' && !sameRoute(prev, next) && !hasNativeBackBridge() && window.history && window.history.pushState) {
+      try {
+        window.history.pushState({ luminosRoute: next }, '');
+      } catch { /* ignore */ }
+    }
     document.querySelectorAll('[data-view]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === view);
     });
@@ -3276,7 +3396,7 @@
               ${isMorningAlarmEnabled() ? '오전 8시 알림 끄기' : '오전 8시 알림 켜기'}
             </button>
             <button class="btn btn-sm btn-soft" data-action="test-morning-alarm">🔔 8시 알림 테스트</button>
-            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.5/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.5 받기</a>
+            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.6/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.6 받기</a>
           </div>
         </div>
 
@@ -3428,9 +3548,9 @@
           </div>
           ${(window.LuminosGCal?.isAndroidWebView?.() && !(window.LuminoAndroid && typeof window.LuminoAndroid.startOAuthInBrowser === 'function')) ? `
             <div style="background:var(--amber-soft);border:1px solid #f4d392;border-radius:10px;padding:10px 12px;font-size:12px;color:#7a4600;line-height:1.55;">
-              <strong>⚠️ 안드로이드 구버전 APK 안내:</strong> 앱 안에서 바로 구글 연동을 하려면 <strong>APK v1.0.4</strong>로 업데이트해 주세요! (또는 크롬 브라우저에서 열어 연결 가능)
+              <strong>⚠️ 안드로이드 구버전 APK 안내:</strong> 앱 안에서 바로 구글 연동을 하려면 <strong>APK v1.0.6</strong>으로 업데이트해 주세요! (또는 크롬 브라우저에서 열어 연결 가능)
               <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
-                <a class="btn btn-sm btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
+                <a class="btn btn-sm btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.6/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.6 받기</a>
                 <button type="button" class="btn btn-sm" data-action="copy-app-url">📋 주소 복사</button>
               </div>
             </div>
@@ -3570,7 +3690,7 @@
               앱을 닫아둔 상태에서도 미팅이 있는 날만 오전 8시 정각에 알림을 받으려면 APK v1.0.2를 설치하고 알림 권한을 허용해 주세요.
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.5/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.5 다운로드 ↗</a>
+              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.6/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.6 다운로드 ↗</a>
               <a class="btn btn-sm" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 외부 웹 앱 주소 ↗</a>
             </div>
           </div>
@@ -3701,7 +3821,7 @@
             closeModal();
             const q = btn.dataset.q;
             if (q === 'lead') openLeadModal();
-            if (q === 'meeting') { state.meetingSubTab = 'input'; navigate('meetings'); }
+            if (q === 'meeting') { navigate('meetings', { meetingSubTab: 'input' }); }
             if (q === 'quote') openQuoteModal();
             if (q === 'contract') navigate('contracts');
             if (q === 'campaign') openCampaignModal();
@@ -4823,8 +4943,7 @@
         };
         box.querySelector('#btnGoProposals').onclick = () => {
           closeModal();
-          state.quoteSubTab = 'proposals';
-          navigate('quotes');
+          navigate('quotes', { quoteSubTab: 'proposals' });
         };
         box.querySelector('#btnQtPrint').onclick = () => {
           document.getElementById('printRoot').innerHTML = buildQuoteDocHtml(q);
@@ -5759,8 +5878,7 @@
     });
     root.querySelectorAll('[data-mtg-subtab]').forEach((el) => {
       el.onclick = () => {
-        state.meetingSubTab = el.dataset.mtgSubtab;
-        render();
+        switchSubTab('meeting', el.dataset.mtgSubtab);
       };
     });
     root.querySelectorAll('[data-admin-filter]').forEach((el) => {
@@ -5771,9 +5889,7 @@
     });
     root.querySelectorAll('[data-quote-subtab]').forEach((el) => {
       el.onclick = () => {
-        state.quoteSubTab = el.dataset.quoteSubtab;
-        syncTabSearchBar();
-        render();
+        switchSubTab('quote', el.dataset.quoteSubtab);
       };
     });
     root.querySelectorAll('[data-quote-filter]').forEach((el) => {
@@ -6128,6 +6244,7 @@
           state.meetingDraft = null;
           state.meetingMultiDraft = null;
           state.meetingSubTab = 'list';
+          state.navHistory = state.navHistory.filter((h) => !(h.view === 'meetings' && h.meetingSubTab === 'input'));
           state.meetingMonth = firstDate.slice(0, 7);
           state.meetingDate = firstDate;
 
@@ -6209,8 +6326,8 @@
         }
         if (act === 'toggle-mtg-cal') { state.showMeetingCalendar = !state.showMeetingCalendar; render(); }
         if (act === 'clear-mtg-date') { state.meetingDate = ''; render(); }
-        if (act === 'open-meeting-input') { state.meetingSubTab = 'input'; render(); }
-        if (act === 'open-meeting-list') { state.meetingSubTab = 'list'; render(); }
+        if (act === 'open-meeting-input') { switchSubTab('meeting', 'input'); }
+        if (act === 'open-meeting-list') { switchSubTab('meeting', 'list'); }
         if (act === 'export-all-ics') exportMeetingsIcs(state.db.meetings || [], `adflow_meetings_${todayStr()}.ics`);
         if (act === 'export-one-ics') {
           const m = (state.db.meetings || []).find((x) => x.id === id);
@@ -6229,12 +6346,12 @@
               size: 'sm',
               bodyHtml: `
                 <div class="stack" style="font-size:13px;line-height:1.65;">
-                  <div>현재 설치된 구버전 APK에서는 Google OAuth 연동이 차단됩니다. <strong>APK v1.0.4</strong>를 설치하시면 앱 안에서 구글 연결 버튼만으로 <strong>크롬 인증 → 앱 자동 복귀</strong>되어 캘린더·드라이브·Gmail이 모두 정상 작동합니다!</div>
+                  <div>현재 설치된 구버전 APK에서는 Google OAuth 연동이 차단됩니다. <strong>APK v1.0.6</strong>을 설치하시면 앱 안에서 구글 연결 버튼만으로 <strong>크롬 인증 → 앱 자동 복귀</strong>되어 캘린더·드라이브·Gmail이 모두 정상 작동합니다!</div>
                 </div>
               `,
               footerHtml: `
                 <button class="btn" id="mCloseWv">닫기</button>
-                <a class="btn btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
+                <a class="btn btn-primary" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.6/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.6 받기</a>
               `,
               onMount: (box) => { box.querySelector('#mCloseWv').onclick = closeModal; }
             });
@@ -6401,6 +6518,7 @@
         // Clear draft BEFORE any saveEntity() triggers render() so paste box & form always reset cleanly!
         state.meetingDraft = null;
         state.meetingSubTab = 'list';
+        state.navHistory = state.navHistory.filter((h) => !(h.view === 'meetings' && h.meetingSubTab === 'input'));
         state.meetingMonth = visitDate.slice(0, 7);
         state.meetingDate = visitDate;
 
@@ -6947,6 +7065,33 @@
       };
     }
     syncTabSearchBar();
+
+    if (!hasNativeBackBridge() && window.history && window.history.replaceState) {
+      try {
+        window.history.replaceState({ luminosRoute: snapshotRoute() }, '');
+      } catch { /* ignore */ }
+    }
+    window.addEventListener('popstate', (ev) => {
+      if (hasNativeBackBridge()) return;
+      if (document.body.classList.contains('auth-locked')) return;
+      const backdrop = document.getElementById('modalBackdrop');
+      if (backdrop && !backdrop.classList.contains('hidden')) {
+        closeModal();
+        try {
+          window.history.pushState({ luminosRoute: snapshotRoute() }, '');
+        } catch { /* ignore */ }
+        return;
+      }
+      if (ev.state && ev.state.luminosRoute) {
+        if (state.navHistory.length > 0 && sameRoute(state.navHistory[state.navHistory.length - 1], ev.state.luminosRoute)) {
+          state.navHistory.pop();
+        }
+        applyRouteSnapshot(ev.state.luminosRoute);
+      } else if (state.view !== 'dashboard') {
+        state.navHistory = [];
+        applyRouteSnapshot({ view: 'dashboard', meetingSubTab: 'list', quoteSubTab: 'quotes' });
+      }
+    });
 
     if ('serviceWorker' in navigator && window.isSecureContext) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
