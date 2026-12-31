@@ -14,7 +14,7 @@
   let tokenClient = null;
   let gisLoading = null;
   let refreshPromise = null;
-  let serverStatus = { configured: false, connected: false, hasDrive: false, hasGmail: false, checked: false };
+  let serverStatus = { configured: false, connected: false, hasDrive: false, hasGmail: false, checked: false, diag: null };
 
   const BRIDGE_URI = 'https://cheol7272.github.io/adflow-crm/oauth-bridge.html';
 
@@ -112,7 +112,8 @@
           connected: Boolean(res.connected),
           hasDrive: Boolean(res.hasDrive),
           hasGmail: Boolean(res.hasGmail),
-          checked: true
+          checked: true,
+          diag: res.diag || null
         };
         if (serverStatus.connected && serverStatus.configured && !getToken()) {
           await refreshFromServer();

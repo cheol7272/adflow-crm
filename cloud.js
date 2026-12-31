@@ -527,6 +527,15 @@
     if (!sb || !user) return { ok: false, error: 'NOT_SIGNED_IN' };
     const { data, error } = await sb.functions.invoke('google-oauth', { body });
     if (error) {
+      let detail = null;
+      try {
+        if (error.context && typeof error.context.json === 'function') {
+          detail = await error.context.json();
+        }
+      } catch { /* ignore */ }
+      if (detail && (detail.error || detail.message)) {
+        return { ok: false, error: detail.error || error.message, message: detail.message || '' };
+      }
       return { ok: false, error: error.message || 'EDGE_FUNCTION_ERROR' };
     }
     return data || { ok: false };

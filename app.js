@@ -3542,9 +3542,19 @@
                 : '<strong style="color:var(--amber)">재연결 필요</strong>'}
               ${window.LuminosGCal?.isAutoRefreshActive?.()
                 ? ' <span class="badge badge-emerald" style="margin-left:4px;">🔄 자동 갱신 ON (영구 유지)</span>'
-                : (window.LuminosGCal?.getServerStatus?.().configured
-                    ? ' <span class="badge badge-primary" style="margin-left:4px;">자동 갱신 사용 가능</span>'
-                    : '')}
+                : (() => {
+                    const ss = window.LuminosGCal?.getServerStatus?.() || {};
+                    if (ss.configured) {
+                      return ' <span class="badge badge-primary" style="margin-left:4px;">자동 갱신 사용 가능 · 아래 연결 1회 클릭</span>';
+                    }
+                    if (ss.checked && !ss.configured) {
+                      const miss = [];
+                      if (ss.diag && !ss.diag.hasClientId) miss.push('GOOGLE_CLIENT_ID');
+                      if (ss.diag && !ss.diag.hasClientSecret) miss.push('GOOGLE_CLIENT_SECRET');
+                      return ` <span class="badge badge-amber" style="margin-left:4px;">⚠️ 시크릿 미감지${miss.length ? ' (' + miss.join(', ') + ')' : ''}</span>`;
+                    }
+                    return '';
+                  })()}
             </div>
           </div>
           ${(window.LuminosGCal?.isAndroidWebView?.() && !(window.LuminoAndroid && typeof window.LuminoAndroid.startOAuthInBrowser === 'function')) ? `
