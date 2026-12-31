@@ -13,6 +13,10 @@
 
   let tokenClient = null;
   let gisLoading = null;
+  let refreshPromise = null;
+  let serverStatus = { configured: false, connected: false, hasDrive: false, hasGmail: false, checked: false };
+
+  const BRIDGE_URI = 'https://cheol7272.github.io/adflow-crm/oauth-bridge.html';
 
   function getClientId() {
     return (localStorage.getItem(CLIENT_ID_KEY) || '').trim();
@@ -43,7 +47,115 @@
   }
 
   function isConnected() {
-    return Boolean(getClientId() && getToken());
+    return Boolean((serverStatus.connected && serverStatus.configured) || (getClientId() && getToken()));
+  }
+
+  function isAutoRefreshActive() {
+    return Boolean(serverStatus.connected && serverStatus.configured);
+  }
+
+  function getServerStatus() {
+    return { ...serverStatus };
+  }
+
+  async function refreshFromServer() {
+    if (refreshPromise) return refreshPromise;
+    if (!global.AdFlowCloud || !global.AdFlowCloud.googleOAuth || !global.AdFlowCloud.getUser?.()) {
+      return '';
+    }
+    refreshPromise = (async () => {
+      try {
+        const res = await global.AdFlowCloud.googleOAuth({ action: 'refresh' });
+        if (res && res.ok && res.access_token) {
+          serverStatus.configured = true;
+          serverStatus.connected = true;
+          serverStatus.checked = true;
+          applyGrantedToken(res.access_token, res.expires_in, res.scope);
+          serverStatus.hasDrive = localStorage.getItem('luminos_gcal_has_drive') === '1';
+          serverStatus.hasGmail = localStorage.getItem('luminos_gcal_has_gmail') === '1';
+          return res.access_token;
+        }
+        if (res && res.error === 'REFRESH_REVOKED') {
+          serverStatus.connected = false;
+          setToken('', 0);
+        } else if (res && res.error === 'NOT_CONNECTED') {
+          serverStatus.connected = false;
+        }
+        return '';
+      } catch {
+        return '';
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+    return refreshPromise;
+  }
+
+  async function ensureToken() {
+    const existing = getToken();
+    if (existing) return existing;
+    if (global.AdFlowCloud?.getUser?.() && (serverStatus.connected || !serverStatus.checked)) {
+      return refreshFromServer();
+    }
+    return '';
+  }
+
+  async function syncServerStatus() {
+    if (!global.AdFlowCloud || !global.AdFlowCloud.googleOAuth || !global.AdFlowCloud.getUser?.()) {
+      return serverStatus;
+    }
+    try {
+      const res = await global.AdFlowCloud.googleOAuth({ action: 'status' });
+      if (res && res.ok) {
+        serverStatus = {
+          configured: Boolean(res.configured),
+          connected: Boolean(res.connected),
+          hasDrive: Boolean(res.hasDrive),
+          hasGmail: Boolean(res.hasGmail),
+          checked: true
+        };
+        if (serverStatus.connected && serverStatus.configured && !getToken()) {
+          await refreshFromServer();
+        }
+      }
+    } catch { /* ignore */ }
+    return serverStatus;
+  }
+
+  async function handleOAuthCodeFromUrl() {
+    const params = new URLSearchParams(window.location.search || '');
+    const code = params.get('google_code');
+    if (!code) return null;
+    try {
+      const cleanUrl = window.location.pathname + (window.location.hash || '');
+      history.replaceState(null, '', cleanUrl);
+    } catch { /* ignore */ }
+    return exchangeCode(code);
+  }
+
+  async function exchangeCode(code) {
+    if (!code || !global.AdFlowCloud?.googleOAuth) return { ok: false, error: 'NO_CLOUD' };
+    const res = await global.AdFlowCloud.googleOAuth({
+      action: 'exchange',
+      code,
+      redirectUri: BRIDGE_URI
+    });
+    if (res && res.ok && res.access_token) {
+      serverStatus = {
+        configured: true,
+        connected: true,
+        hasDrive: String(res.scope || '').includes('drive.file'),
+        hasGmail: String(res.scope || '').includes('gmail.send'),
+        checked: true
+      };
+      applyGrantedToken(res.access_token, res.expires_in, res.scope);
+      try {
+        window.dispatchEvent(new CustomEvent('luminos:google-connected', {
+          detail: { hasDrive: serverStatus.hasDrive, hasGmail: serverStatus.hasGmail, autoRefresh: true }
+        }));
+      } catch { /* ignore */ }
+    }
+    return res;
   }
 
   function loadGis() {
@@ -108,6 +220,26 @@
     if (!clientId) {
       throw new Error('먼저 설정 탭에서 Google OAuth 클라이언트 ID를 입력·저장해 주세요.');
     }
+    // Check server status once so we know if permanent refresh_token flow is configured
+    if (!serverStatus.checked && global.AdFlowCloud?.getUser?.()) {
+      await syncServerStatus();
+    }
+    if (serverStatus.configured && global.AdFlowCloud?.getUser?.()) {
+      if (isAndroidWebView()) {
+        if (global.LuminoAndroid && typeof global.LuminoAndroid.startOAuthCodeInBrowser === 'function') {
+          global.LuminoAndroid.startOAuthCodeInBrowser(clientId);
+          return 'OAUTH_REDIRECTED';
+        }
+        if (global.LuminoAndroid && typeof global.LuminoAndroid.startOAuthInBrowser === 'function') {
+          global.LuminoAndroid.startOAuthInBrowser(clientId);
+          return 'OAUTH_REDIRECTED';
+        }
+        throw new Error('ANDROID_WEBVIEW_BLOCKED');
+      }
+      const stateVal = 'web_' + Date.now().toString(36);
+      window.location.href = `${BRIDGE_URI}?mode=code&client_id=${encodeURIComponent(clientId)}&state=${encodeURIComponent(stateVal)}`;
+      return 'OAUTH_REDIRECTED';
+    }
     if (isAndroidWebView()) {
       if (global.LuminoAndroid && typeof global.LuminoAndroid.startOAuthInBrowser === 'function') {
         global.LuminoAndroid.startOAuthInBrowser(clientId);
@@ -129,7 +261,7 @@
           resolve(resp.access_token);
         }
       });
-      tokenClient.requestAccessToken({ prompt: getToken() ? '' : 'consent' });
+      tokenClient.requestAccessToken({ prompt: getToken() ? '' : '' });
     });
   }
 
@@ -137,6 +269,10 @@
     const tok = localStorage.getItem(TOKEN_KEY);
     if (tok && global.google && global.google.accounts && global.google.accounts.oauth2) {
       try { global.google.accounts.oauth2.revoke(tok, () => {}); } catch { /* ignore */ }
+    }
+    serverStatus.connected = false;
+    if (global.AdFlowCloud?.googleOAuth && global.AdFlowCloud.getUser?.()) {
+      global.AdFlowCloud.googleOAuth({ action: 'disconnect' }).catch(() => {});
     }
     setToken('', 0);
     localStorage.removeItem('luminos_gcal_has_drive');
@@ -194,7 +330,7 @@
   }
 
   async function createMeetingEvent(mtg) {
-    const tok = getToken();
+    const tok = await ensureToken();
     if (!tok) throw new Error('GCAL_NOT_CONNECTED');
     const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
       method: 'POST',
@@ -225,7 +361,7 @@
   }
 
   async function updateMeetingEvent(gcalEventId, mtg) {
-    const tok = getToken();
+    const tok = await ensureToken();
     if (!tok || !gcalEventId) return false;
     const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(gcalEventId)}`, {
       method: 'PATCH',
@@ -240,7 +376,7 @@
   }
 
   async function deleteMeetingEvent(gcalEventId) {
-    const tok = getToken();
+    const tok = await ensureToken();
     if (!tok || !gcalEventId) return false;
     const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(gcalEventId)}`, {
       method: 'DELETE',
@@ -266,6 +402,13 @@
     getClientId,
     setClientId,
     isConnected,
+    isAutoRefreshActive,
+    getServerStatus,
+    syncServerStatus,
+    refreshFromServer,
+    ensureToken,
+    handleOAuthCodeFromUrl,
+    exchangeCode,
     isAndroidWebView,
     receiveNativeToken,
     hasToken: () => Boolean(getToken()),
