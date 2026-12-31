@@ -463,6 +463,18 @@
           syncTabSearchBar();
           updateBadges();
           render();
+          if (window.LuminosGCal) {
+            window.LuminosGCal.handleOAuthCodeFromUrl().then((exRes) => {
+              if (exRes && exRes.ok) {
+                toast('Google 영구 자동 연동 완료! 이제 매일 다시 연결하지 않아도 됩니다.', 'success');
+                render();
+              } else if (exRes && exRes.error) {
+                toast('Google 연동 실패: ' + (exRes.message || exRes.error), 'error');
+              } else {
+                return window.LuminosGCal.syncServerStatus().then(() => render());
+              }
+            }).catch(() => {});
+          }
           syncAndroidMeetingAlarms();
           scheduleBrowserMorningTimer();
           if (!silent) {
@@ -3264,7 +3276,7 @@
               ${isMorningAlarmEnabled() ? '오전 8시 알림 끄기' : '오전 8시 알림 켜기'}
             </button>
             <button class="btn btn-sm btn-soft" data-action="test-morning-alarm">🔔 8시 알림 테스트</button>
-            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.4 받기</a>
+            <a class="btn btn-sm" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.5/LuminoMedia.apk" target="_blank" rel="noopener">📱 APK v1.0.5 받기</a>
           </div>
         </div>
 
@@ -3407,6 +3419,11 @@
               · Gmail 발송: ${window.LuminosGmail?.isConnected()
                 ? '<strong style="color:var(--emerald)">연결됨</strong>'
                 : '<strong style="color:var(--amber)">재연결 필요</strong>'}
+              ${window.LuminosGCal?.isAutoRefreshActive?.()
+                ? ' <span class="badge badge-emerald" style="margin-left:4px;">🔄 자동 갱신 ON (영구 유지)</span>'
+                : (window.LuminosGCal?.getServerStatus?.().configured
+                    ? ' <span class="badge badge-primary" style="margin-left:4px;">자동 갱신 사용 가능</span>'
+                    : '')}
             </div>
           </div>
           ${(window.LuminosGCal?.isAndroidWebView?.() && !(window.LuminoAndroid && typeof window.LuminoAndroid.startOAuthInBrowser === 'function')) ? `
@@ -3553,7 +3570,7 @@
               앱을 닫아둔 상태에서도 미팅이 있는 날만 오전 8시 정각에 알림을 받으려면 APK v1.0.2를 설치하고 알림 권한을 허용해 주세요.
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.4/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.4 다운로드 ↗</a>
+              <a class="btn btn-sm btn-emerald" href="https://github.com/cheol7272/adflow-crm/releases/download/v1.0.5/LuminoMedia.apk" target="_blank" rel="noopener">📱 LuminoMedia.apk v1.0.5 다운로드 ↗</a>
               <a class="btn btn-sm" href="https://cheol7272.github.io/adflow-crm/" target="_blank" rel="noopener">🌐 외부 웹 앱 주소 ↗</a>
             </div>
           </div>
