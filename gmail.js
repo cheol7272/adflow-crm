@@ -43,6 +43,8 @@
   }
 
   function isConnected() {
+    const st = global.LuminosGCal?.getServerStatus?.();
+    if (st && st.connected && st.configured && st.hasGmail) return true;
     return Boolean(getClientId() && getToken());
   }
 
@@ -121,7 +123,10 @@
   }
 
   async function sendMail({ to, subject, bodyText, fromName, fromEmail, replyTo, attachments }) {
-    const tok = getToken();
+    let tok = getToken();
+    if (!tok && global.LuminosGCal?.ensureToken) {
+      tok = await global.LuminosGCal.ensureToken();
+    }
     if (!tok) throw new Error('GMAIL_NOT_CONNECTED');
     const recipient = String(to || '').trim();
     if (!recipient) throw new Error('수신자 이메일 주소가 없습니다.');
