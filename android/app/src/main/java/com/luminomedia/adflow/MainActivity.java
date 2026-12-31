@@ -133,6 +133,20 @@ public class MainActivity extends AppCompatActivity {
                 openInChromeOrBrowser(Uri.parse(bridgeUrl));
             });
         }
+
+        @JavascriptInterface
+        public void startOAuthCodeInBrowser(String clientId) {
+            runOnUiThread(() -> {
+                if (clientId == null || clientId.trim().isEmpty()) return;
+                String state = "apk_" + Long.toHexString(System.currentTimeMillis()) + Integer.toHexString(new java.security.SecureRandom().nextInt());
+                pendingOAuthState = state;
+                getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE)
+                    .edit().putString("oauth_state", state).apply();
+                String bridgeUrl = "https://cheol7272.github.io/adflow-crm/oauth-bridge.html?mode=code&client_id="
+                    + Uri.encode(clientId.trim()) + "&state=" + Uri.encode(state);
+                openInChromeOrBrowser(Uri.parse(bridgeUrl));
+            });
+        }
     }
 
     @Override
@@ -146,6 +160,27 @@ public class MainActivity extends AppCompatActivity {
         if (intent == null || intent.getData() == null) return;
         Uri data = intent.getData();
         if (!"luminomedia".equals(data.getScheme()) || !"oauth".equals(data.getHost())) return;
+        String code = data.getQueryParameter("code");
+        if (code != null && !code.isEmpty()) {
+            String receivedStateC = data.getQueryParameter("state");
+            String expectedStateC = pendingOAuthState != null
+                ? pendingOAuthState
+                : getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE).getString("oauth_state", null);
+            if (expectedStateC != null && !expectedStateC.isEmpty() && !expectedStateC.equals(receivedStateC)) {
+                return;
+            }
+            pendingOAuthState = null;
+            getSharedPreferences(MeetingAlarmReceiver.PREFS_NAME, MODE_PRIVATE).edit().remove("oauth_state").apply();
+            String safeCode = org.json.JSONObject.quote(code);
+            String jsCode = "if (window.LuminosGCal && window.LuminosGCal.exchangeCode) { window.LuminosGCal.exchangeCode(" + safeCode + "); }";
+            if (pageLoaded && webView != null) {
+                webView.postDelayed(() -> webView.evaluateJavascript(jsCode, null), 250);
+            } else {
+                pendingTokenJs = jsCode;
+            }
+            return;
+        }
+
         String token = data.getQueryParameter("access_token");
         if (token == null || token.isEmpty()) return;
 
