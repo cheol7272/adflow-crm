@@ -41,11 +41,20 @@
   }
 
   function isConnected() {
+    const st = global.LuminosGCal?.getServerStatus?.();
+    if (st && st.connected && st.configured && st.hasDrive) return true;
     return Boolean(getClientId() && getToken());
   }
 
-  async function ensureSubfolder(name, parentId = BACKUP_FOLDER_ID) {
+  async function ensureTok() {
     const tok = getToken();
+    if (tok) return tok;
+    if (global.LuminosGCal?.ensureToken) return global.LuminosGCal.ensureToken();
+    return '';
+  }
+
+  async function ensureSubfolder(name, parentId = BACKUP_FOLDER_ID) {
+    const tok = await ensureTok();
     if (!tok) throw new Error('GDRIVE_NOT_CONNECTED');
     let cache = {};
     try { cache = JSON.parse(localStorage.getItem(SUBFOLDER_CACHE_KEY) || '{}'); } catch { cache = {}; }
@@ -104,7 +113,7 @@
   }
 
   async function uploadBlob(blob, filename, subfolder = 'AdMedia') {
-    const tok = getToken();
+    const tok = await ensureTok();
     if (!tok) throw new Error('GDRIVE_NOT_CONNECTED');
 
     const folderId = await ensureSubfolder(subfolder);
@@ -149,7 +158,7 @@
   }
 
   async function downloadFileBlob(fileId) {
-    const tok = getToken();
+    const tok = await ensureTok();
     if (!tok) throw new Error('GDRIVE_NOT_CONNECTED');
     if (!fileId) throw new Error('파일 ID가 없습니다.');
     const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
