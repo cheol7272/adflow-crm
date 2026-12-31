@@ -521,6 +521,17 @@
     return { ok: true, totalCount };
   }
 
+  async function googleOAuth(body) {
+    const sb = initClient();
+    const user = currentUser || await getSessionUser();
+    if (!sb || !user) return { ok: false, error: 'NOT_SIGNED_IN' };
+    const { data, error } = await sb.functions.invoke('google-oauth', { body });
+    if (error) {
+      return { ok: false, error: error.message || 'EDGE_FUNCTION_ERROR' };
+    }
+    return data || { ok: false };
+  }
+
   global.AdFlowCloud = {
     config: DEFAULT_CONFIG,
     isAvailable,
@@ -537,6 +548,7 @@
     removeEntity,
     saveSettings,
     uploadContractImage,
-    migrateFromSnapshot
+    migrateFromSnapshot,
+    googleOAuth
   };
 })(window);
