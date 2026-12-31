@@ -27,7 +27,7 @@
     campaigns: { title: '광고 집행 · 알림', sub: '진행률 모니터링 및 종료 전 D-N 알림' },
     payments: { title: '수금 스케줄', sub: '회차별 입금 일정, 세금계산서, 연체 관리' },
     admin: { title: '관리자 · 회원 승인', sub: '회원 가입 승인, 역할 부여 및 메뉴별 권한 관리' },
-    settings: { title: '설정 · 클라우드', sub: 'Supabase 계정, Google Drive 백업, 공급자 정보' }
+    settings: { title: '환경 설정', sub: '내 계정, 구글 연동, 공급자 정보, 견적서 양식, AI OCR' }
   };
 
   const PERM_ITEMS = [
@@ -944,7 +944,7 @@
   function navigate(view) {
     if (!VIEW_META[view]) view = 'dashboard';
     if (view === 'admin' && !isAdminUser()) view = 'dashboard';
-    if (['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'].includes(view) && !hasPermission(view)) {
+    if (view !== 'settings' && view !== 'dashboard' && ['leads', 'meetings', 'quotes', 'contracts', 'campaigns', 'payments'].includes(view) && !hasPermission(view)) {
       toast('이 메뉴에 대한 접근 권한이 없습니다. 관리자에게 문의하세요.', 'warn');
       view = 'dashboard';
     }
@@ -3373,8 +3373,8 @@
           <div>
             <h3 class="card-title">☁️ Supabase 클라우드 · 계정</h3>
             <div class="card-sub">
-              프로젝트: <strong>adflow-crm</strong> (서울 리전) · 상태: ${state.cloudMode && state.cloudUser
-                ? `<strong style="color:var(--emerald)">로그인됨 (${esc(state.cloudUser.email)})</strong>`
+              프로젝트: <strong>adflow-crm</strong> · 상태: ${state.cloudMode && state.cloudUser
+                ? `<strong style="color:var(--emerald)">로그인됨 (${esc(state.cloudUser.email)})</strong> · 권한: <strong>${isAdminUser() ? '관리자' : '일반 회원'}</strong>`
                 : `<strong style="color:var(--amber)">로컬 모드 (로그인 시 온라인 동기화)</strong>`}
             </div>
           </div>
