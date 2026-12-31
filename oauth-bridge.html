@@ -63,6 +63,7 @@
   <script>
     (function () {
       var REDIRECT_URI = 'https://cheol7272.github.io/adflow-crm/oauth-bridge.html';
+      var WEB_APP_URL = 'https://cheol7272.github.io/adflow-crm/';
       var SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/gmail.send';
       var titleEl = document.getElementById('title');
       var descEl = document.getElementById('desc');
@@ -78,10 +79,36 @@
         returnBtn.href = 'luminomedia://oauth?error=' + encodeURIComponent(msg);
       }
 
-      // Case 1: Returned from Google with #access_token=... or ?error=...
       var hashParams = new URLSearchParams(window.location.hash ? window.location.hash.slice(1) : '');
       var queryParams = new URLSearchParams(window.location.search || '');
 
+      // Case 1A: Authorization Code flow (permanent refresh_token!)
+      var code = queryParams.get('code');
+      if (code) {
+        var retState = queryParams.get('state') || '';
+        try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+
+        if (retState.indexOf('apk_') === 0) {
+          var deepCode = 'luminomedia://oauth?code=' + encodeURIComponent(code)
+            + '&state=' + encodeURIComponent(retState);
+          titleEl.textContent = '✅ 구글 계정 연동 완료!';
+          descEl.textContent = '루미노미디어 앱으로 자동 이동합니다. 자동으로 열리지 않으면 아래 버튼을 눌러 주세요.';
+          returnBtn.href = deepCode;
+          returnBtn.style.display = 'inline-flex';
+          setTimeout(function () { window.location.href = deepCode; }, 150);
+          return;
+        }
+
+        // Web (PC / Mobile Chrome PWA) same-tab redirect back to app
+        var target = WEB_APP_URL + '?google_code=' + encodeURIComponent(code)
+          + (retState ? '&google_state=' + encodeURIComponent(retState) : '');
+        titleEl.textContent = '✅ 구글 계정 인증 완료!';
+        descEl.textContent = '자동 갱신 토큰을 저장하러 앱으로 이동 중입니다…';
+        window.location.replace(target);
+        return;
+      }
+
+      // Case 1B: Legacy Implicit Grant (#access_token=...) for APK v1.0.4 backwards compatibility
       if (hashParams.get('access_token')) {
         var token = hashParams.get('access_token');
         var expiresIn = hashParams.get('expires_in') || '3500';
@@ -92,7 +119,6 @@
           + '&scope=' + encodeURIComponent(scope)
           + '&state=' + encodeURIComponent(state);
 
-        // Also clear token from address bar quickly
         try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
 
         titleEl.textContent = '✅ 구글 계정 연동 완료!';
@@ -113,18 +139,25 @@
       // Case 2: Start OAuth flow in Chrome
       var clientId = (queryParams.get('client_id') || '').trim();
       var stateParam = (queryParams.get('state') || '').trim();
+      var mode = (queryParams.get('mode') || '').trim();
       if (!clientId) {
         showError('Google OAuth 클라이언트 ID가 전달되지 않았습니다. 앱 설정에서 ID를 먼저 저장해 주세요.');
         return;
       }
+
+      var isCodeMode = (mode === 'code');
       titleEl.textContent = 'Google 로그인 페이지로 이동 중…';
-      descEl.textContent = '크롬 브라우저에서 구글 계정을 선택하고 권한을 허용하면 앱으로 자동 복귀합니다.';
+      descEl.textContent = isCodeMode
+        ? '크롬 브라우저에서 권한을 허용하면 자동 갱신(영구 유지)이 활성화됩니다.'
+        : '크롬 브라우저에서 구글 계정을 선택하고 권한을 허용하면 앱으로 자동 복귀합니다.';
+
       var authUrl = 'https://accounts.google.com/o/oauth2/v2/auth'
         + '?client_id=' + encodeURIComponent(clientId)
         + '&redirect_uri=' + encodeURIComponent(REDIRECT_URI)
-        + '&response_type=token'
+        + '&response_type=' + (isCodeMode ? 'code' : 'token')
         + '&scope=' + encodeURIComponent(SCOPE)
         + '&include_granted_scopes=true'
+        + (isCodeMode ? '&access_type=offline' : '')
         + '&prompt=consent'
         + (stateParam ? '&state=' + encodeURIComponent(stateParam) : '');
       window.location.replace(authUrl);
